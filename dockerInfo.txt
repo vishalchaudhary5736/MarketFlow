@@ -1,0 +1,23 @@
+# Build the images for both services
+docker compose build
+
+# Build and start both containers in the background
+docker compose up -d --build
+
+# Build or start only one service
+docker compose build payment-service
+docker compose up -d --build payment-service
+
+# Check status and logs
+docker compose ps
+docker compose logs -f payment-service
+
+# Stop and remove the containers
+docker compose down
+
+
+#To run docker image
+docker compose up -d auth-service
+
+#To watch logs 
+docker compose logs auth-service

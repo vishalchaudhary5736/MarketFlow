@@ -1,16 +1,6 @@
 node_modules
 dist
-coverage
-.git
-.gitignore
-.env
-.env.*
-!.env.example
-*.md
-.vscode
-.idea
-.claude
-npm-debug.log*
-
-# Regenerated inside the image by `prisma generate`.
 generated
+.env
+.git
+.claude

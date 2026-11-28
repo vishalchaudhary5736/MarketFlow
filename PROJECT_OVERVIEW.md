@@ -64,7 +64,7 @@ tsconfig.json         → shared TypeScript compiler config
 tsconfig.build.json   → build-time overrides (excludes tests)
 .env / .env.example   → per-service config: ports, Redis, and Postgres connection details (see below)
 Dockerfile             → builds any one service into a container image
-docker-compose.yml     → runs all 9 services (Redis/Postgres are cloud services, not containers here)
+docker-compose.yml     → runs auth-service + payment-service (Redis/Postgres are cloud services, not containers here)
 .dockerignore          → keeps secrets/build junk out of images
 ```
 
@@ -104,7 +104,7 @@ docker-compose.yml     → runs all 9 services (Redis/Postgres are cloud service
   2. `dependencies` — installs full deps (incl. dev tools needed to compile).
   3. `build` — copies source in, conditionally runs `prisma generate` **only when `SERVICE_NAME` is `auth-service`** (see below), then runs `nest build <service>` for whichever service is being built (`ARG SERVICE_NAME`).
   4. `production` — fresh image: copies in the `prisma/` folder, installs prod-only deps, runs the same conditional `prisma generate` again (a fresh `npm ci` here means a fresh, ungenerated client), then copies in just the compiled `dist/` output. No TypeScript, no test files, no source in the final image.
-- **`docker-compose.yml`** — defines all 9 app services, each built from the same `Dockerfile` with a different `SERVICE_NAME` build arg, each getting its config from `.env` via `env_file`, each exposed on its own port, all sharing one Docker network (`ecommerce-net`) so they can reach each other by service name.
+- **`docker-compose.yml`** — defines `auth-service` and `payment-service` only, with no local Postgres or Redis container. Both are built from the same `Dockerfile` with a different `APP` build arg. Each gets its config from `.env` via `env_file`, has `NODE_ENV=production` forced (`.env` says `development`), and publishes the port from `AUTH_SERVICE_PORT` / `PAYMENT_SERVICE_PORT` (defaults 3001 / 3007). They share Compose's default network, so they can reach each other by service name.
 - **`.dockerignore`** — excludes `node_modules`, `dist`, `.git`, and `.env` from what gets copied into the image during build, so secrets and build artifacts never end up baked into an image layer. This only affects what goes *into the image*; `env_file` in `docker-compose.yml` is a separate, runtime-only mechanism that injects `.env` values into the running container — the two don't conflict.
 
 **Gotcha #1 hit and fixed:** `@prisma/client` normally auto-generates itself via a `postinstall` hook when `npm install`/`npm ci` runs — but in the `dependencies` stage, `npm ci` runs *before* `prisma/schema.prisma` is even copied into the image (only `package.json` is copied that early, for build caching). So the auto-generation silently found no schema and produced nothing, and `nest build` later failed with `Module '"@prisma/client"' has no exported member 'User'`. Fixed by explicitly running `prisma generate` after the schema file is present.
@@ -240,7 +240,7 @@ npm run start:dev            # runs the default app (api-gateway)
 nest start auth-service --watch   # run a specific service
 ```
 
-**With Docker (all 9 services; Redis/Postgres are reached over the internet as cloud services):**
+**With Docker (`auth-service` + `payment-service`; Redis/Postgres are reached over the internet as cloud services):**
 ```bash
 docker compose up --build     # build images + start all containers
 docker compose up -d --build  # same, but detached (background)
@@ -411,6 +411,13 @@ docker compose down           # stop and remove everything
 
 39. Fixed `update-profile` returning "File does not exist in S3" for files that do exist. `SharedService.isValidUrl` in [shared.service.ts](apps/auth-service/src/shared/shared.service.ts) passed `getS3Url(key)` (the full `https://<bucket>.s3...amazonaws.com/...` URL) to `HeadObjectCommand` as the `Key`. No object has that name, so S3 returned 404. It now passes the key itself (`profile/<userId>/<uuid>.<ext>`). The debug `console.log` was removed.
     - Verified: `tsc` is clean. The endpoint was not called over HTTP.
+
+40. Cleaned up [docker-compose.yml](docker-compose.yml) for cloud-only infrastructure. It now defines only `auth-service` and `payment-service`.
+    - Removed the `postgres` service (it was under a `local` profile), its `pgdata` volume, and both `depends_on: postgres` entries. Without `--profile local`, those entries made `docker compose up` fail with "depends on undefined service". Postgres is Neon and is reached through `DATABASE_URL` from `.env`.
+    - Added `environment: NODE_ENV: production` to both services. `env_file: .env` sets `NODE_ENV=development`, which overrode the Dockerfile's `ENV NODE_ENV=production`.
+    - Host and container ports now come from `AUTH_SERVICE_PORT` / `PAYMENT_SERVICE_PORT`, with defaults of 3001 and 3007. They match the ports each `main.ts` listens on.
+    - Not changed: Prisma migrations still don't run when the container starts. Run `npx prisma migrate deploy` yourself against Neon.
+    - Verified: not run. Per the no-restart rule, the stack was not rebuilt or restarted.
 
 ## 11. Not set up yet (future work)
 
