@@ -5,9 +5,12 @@ import {
   GoneException,
   HttpException,
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
@@ -16,7 +19,6 @@ import {
   UserRole,
   UserStatus,
 } from '../../../../generated/prisma/client';
-import { CustomerRegisterDto } from './dto/customer-register.dto';
 import {
   NAVIGATION_SCREENS,
   OTP_TYPE,
@@ -28,19 +30,20 @@ import {
   JwtPayload,
   PublicUser,
   RefreshTokenPayload,
-  UserTableTypes,
 } from '../shared/shared.types';
 import { TempJwtPayload } from './constants.service';
 import { randomBytes } from 'crypto';
+import type { Response } from 'express';
+import { LogoutDto } from './dto/logout.dto';
+import { AdminLogin } from './dto/admin-login.dto';
+import { CheckEmailMobileDto } from './dto/checkEmailMobile.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
-import { LoginDto } from './dto/login.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { VerifyResetOtpDto } from './dto/verify-reset-otp.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
-import { CheckEmailMobileDto } from './dto/checkEmailMobile.dto';
-import type { Response } from 'express';
-import { AdminLogin } from './dto/admin-login.dto';
-import { LogoutDto } from './dto/logout.dto';
+import { LoginDto } from './dto/login.dto';
+import { CustomerRegisterDto } from './dto/customer-register.dto';
+import { ClientKafka } from '@nestjs/microservices';
 
 // Five wrong passwords lock the account for fifteen minutes. The counter and
 // the deadline live on the user row (`failedLoginAttempts`, `lockedUntil`) so a
@@ -62,19 +65,26 @@ const refreshCookieOptions = () => ({
 });
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AuthService.name);
   private readonly accessSecret = process.env.JWT_ACCESS_SECRET;
   private readonly refreshSecret = process.env.JWT_REFRESH_SECRET;
-  // Env vars are strings, so only the literal "true" enables the bypass;
-  // unset keeps the previous default (on).
   private readonly BY_PASS_EMAIL_VERIFICATION =
     (process.env.BY_PASS_EMAIL_VERIFICATION ?? 'true') === 'true';
 
   constructor(
     private readonly sharedService: SharedService,
     private readonly jwt: JwtService,
+    @Inject('AUTH_KAFKA_PRODUCER') private readonly authClient: ClientKafka,
   ) {}
+
+  async onModuleInit() {
+    await this.authClient.connect();
+  }
+
+  async onModuleDestroy() {
+    await this.authClient.close();
+  }
 
   private signTempToken(admin: User, purpose: TokenPurpose): Promise<string> {
     const payload: TempJwtPayload = {
@@ -95,19 +105,16 @@ export class AuthService {
    * `allDevices` is set. The session id comes from the access token: the
    * refresh cookie is scoped to /auth, so it never reaches /admin/auth.
    */
-  async logout(user: JwtPayload, dto: LogoutDto, res: Response) {
+  async logout(dto: LogoutDto) {
     console.log('DAta==============', dto);
-    console.log('DAta==============', user);
     if (dto.allDevices) {
-      await this.sharedService.deleteAllUserSessions(user.sub);
-    } else if (user.sessionId) {
-      await this.sharedService.deleteSession(user.sessionId, user.sub);
+      await this.sharedService.deleteAllUserSessions(dto.user.sub);
+    } else if (dto.user.sessionId) {
+      await this.sharedService.deleteSession(dto.user.sessionId, dto.user.sub);
     }
 
-    res.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
-
     this.logger.log(
-      `Signed out ${user.email}${dto.allDevices ? ' on all devices' : ''}`,
+      `Signed out ${dto.user.email}${dto.allDevices ? ' on all devices' : ''}`,
     );
 
     return {
@@ -382,6 +389,8 @@ export class AuthService {
       this.logger.debug(`OTP for ${user.email}: ${otp}`);
     }
 
+    this.authClient.emit('stripe.create-customer', {});
+
     return {
       success: true,
       message: this.BY_PASS_EMAIL_VERIFICATION
@@ -494,11 +503,7 @@ export class AuthService {
     }
   }
 
-  async verifyOtp(
-    { otpType, email, otp }: VerifyOtpDto,
-    userAgent: string | undefined,
-    res: Response,
-  ) {
+  async verifyOtp({ otpType, email, otp, userAgent }: VerifyOtpDto) {
     email = email.trim().toLowerCase();
     otp = otp.trim();
 
@@ -539,8 +544,6 @@ export class AuthService {
       user,
       userAgent,
     );
-
-    this.setRefreshCookie(res, refreshToken);
 
     return this.verificationSucceeded(
       otpType,
@@ -610,6 +613,7 @@ export class AuthService {
       data: { email: account.email, nextStep: 'RESET_PASSWORD' },
     };
   }
+
   async resetPassword({ email, otp, newPassword }: ResetPasswordDto) {
     const account = await this.findCustomerForPasswordReset(email);
 
@@ -681,11 +685,13 @@ export class AuthService {
     return account;
   }
 
-  async login(
-    { email, countryCode, mobileNumber, password }: LoginDto,
-    userAgent: string | undefined,
-    res: Response,
-  ) {
+  async login({
+    email,
+    countryCode,
+    mobileNumber,
+    password,
+    userAgent,
+  }: LoginDto) {
     // The DTO guarantees email, or countryCode + mobileNumber together.
     const byEmail = !!email;
     const user = email
@@ -778,9 +784,7 @@ export class AuthService {
 
     this.logger.log(`Signed in ${user.email}`);
 
-    this.setRefreshCookie(res, tokens.refreshToken);
-
-    return {
+    return this.sharedService.serializeBigInt({
       success: true,
       data: {
         message: 'Signed in successfully.',
@@ -789,7 +793,7 @@ export class AuthService {
         refreshToken: tokens.refreshToken,
         nextStep: 'Home',
       },
-    };
+    });
   }
 
   /** Re-issues a verification code, unless one went out inside the cooldown. */
@@ -885,7 +889,6 @@ export class AuthService {
   async refresh(
     refreshToken: string | undefined,
     userAgent: string | undefined,
-    res: Response,
   ) {
     try {
       if (!refreshToken) {
@@ -969,15 +972,12 @@ export class AuthService {
         userAgent: userAgent ?? session.userAgent,
       });
 
-      this.setRefreshCookie(res, tokens.refreshToken);
-
       return {
         success: true,
         message: 'Session refreshed.',
-        data: { accessToken: tokens.accessToken },
+        data: { accessToken: tokens.accessToken, refreshToken: refreshToken },
       };
     } catch (error) {
-      res.clearCookie(REFRESH_COOKIE, refreshCookieOptions());
       throw error;
     }
   }
@@ -1051,7 +1051,7 @@ export class AuthService {
         ? 'Email address'
         : 'Phone number';
 
-    return {
+    return this.sharedService.serializeBigInt({
       success: true,
       message: alreadyDone
         ? `${subject} is already verified. You can sign in.`
@@ -1064,7 +1064,7 @@ export class AuthService {
             refreshToken,
             nextStep: 'Dashboard',
           },
-    };
+    });
   }
 
   private rejectExistingAccount(

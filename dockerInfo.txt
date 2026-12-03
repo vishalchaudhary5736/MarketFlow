@@ -17,7 +17,16 @@ docker compose down
 
 
 #To run docker image
-docker compose up -d auth-service
+docker compose up -d --build auth-service
 
 #To watch logs 
 docker compose logs auth-service
+
+npm run docker:prod
+# same as: docker compose up -d --build
+
+# To check logs of ruunning microservice 
+docker compose logs --tail=100 auth-service
+
+# To view live logs 
+docker compose logs -f auth-service

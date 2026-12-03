@@ -6,8 +6,11 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { IS_PUBLIC } from './public.decorator';
-import { TOKEN_TYPE_KEY, TokenType } from './two.factor.decorator';
+import { IS_PUBLIC } from './dto/public.decorator';
+import {
+  TOKEN_TYPE_KEY,
+  TokenType,
+} from '../../../common/dto/two.factor.decorator';
 
 @Injectable()
 export class AuthGaurd implements CanActivate {

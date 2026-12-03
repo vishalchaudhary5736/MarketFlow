@@ -104,7 +104,7 @@ docker-compose.yml     → runs auth-service + payment-service (Redis/Postgres a
   2. `dependencies` — installs full deps (incl. dev tools needed to compile).
   3. `build` — copies source in, conditionally runs `prisma generate` **only when `SERVICE_NAME` is `auth-service`** (see below), then runs `nest build <service>` for whichever service is being built (`ARG SERVICE_NAME`).
   4. `production` — fresh image: copies in the `prisma/` folder, installs prod-only deps, runs the same conditional `prisma generate` again (a fresh `npm ci` here means a fresh, ungenerated client), then copies in just the compiled `dist/` output. No TypeScript, no test files, no source in the final image.
-- **`docker-compose.yml`** — defines `auth-service` and `payment-service` only, with no local Postgres or Redis container. Both are built from the same `Dockerfile` with a different `APP` build arg. Each gets its config from `.env` via `env_file`, has `NODE_ENV=production` forced (`.env` says `development`), and publishes the port from `AUTH_SERVICE_PORT` / `PAYMENT_SERVICE_PORT` (defaults 3001 / 3007). They share Compose's default network, so they can reach each other by service name.
+- **`docker-compose.yml`** — defines `auth-service`, `payment-service` and a local `redis` container (`redis:7-alpine`, container name `marketplace-docker`, port 6379). Postgres is still Neon only. `auth-service` has `depends_on: redis`, and its `environment` block overrides `REDIS_HOST=redis`, `REDIS_PORT=6379` and an empty username and password, so it uses the local container and not the Redis Cloud values in `.env`. See entry 41. Both are built from the same `Dockerfile` with a different `APP` build arg. Each gets its config from `.env` via `env_file`, has `NODE_ENV=production` forced (`.env` says `development`), and publishes the port from `AUTH_SERVICE_PORT` / `PAYMENT_SERVICE_PORT` (defaults 3001 / 3007). They share Compose's default network, so they can reach each other by service name.
 - **`.dockerignore`** — excludes `node_modules`, `dist`, `.git`, and `.env` from what gets copied into the image during build, so secrets and build artifacts never end up baked into an image layer. This only affects what goes *into the image*; `env_file` in `docker-compose.yml` is a separate, runtime-only mechanism that injects `.env` values into the running container — the two don't conflict.
 
 **Gotcha #1 hit and fixed:** `@prisma/client` normally auto-generates itself via a `postinstall` hook when `npm install`/`npm ci` runs — but in the `dependencies` stage, `npm ci` runs *before* `prisma/schema.prisma` is even copied into the image (only `package.json` is copied that early, for build caching). So the auto-generation silently found no schema and produced nothing, and `nest build` later failed with `Module '"@prisma/client"' has no exported member 'User'`. Fixed by explicitly running `prisma generate` after the schema file is present.
@@ -419,13 +419,27 @@ docker compose down           # stop and remove everything
     - Not changed: Prisma migrations still don't run when the container starts. Run `npx prisma migrate deploy` yourself against Neon.
     - Verified: not run. Per the no-restart rule, the stack was not rebuilt or restarted.
 
+41. Fixed `POST /auth/login` hanging forever ("Signing in..." never finished) in Docker.
+    - Cause: the container read `REDIS_HOST` from `.env`. That pointed at a Redis Cloud host (`redis-15253...cloud.redislabs.com`) that no longer resolves in DNS (`ENOTFOUND`, from both the host and the container), so the database was probably deleted or its endpoint changed. When `@keyv/redis` cannot connect, it queues commands and never rejects them. A wrong password still returned 401 quickly, because that path does not touch Redis. A correct password reached `SharedService.cacheSession` → `cacheService.set(...)` and waited forever. The service logs showed no error.
+    - Fix: in [docker-compose.yml](docker-compose.yml), `auth-service` now sets `REDIS_HOST: redis`, `REDIS_PORT: "6379"` and an empty `REDIS_USERNAME` / `REDIS_PASSWORD` in `environment`, which takes priority over `env_file`. It uses the local `redis` service that was added to compose.
+    - Not changed: a Redis outage still hangs requests and does not fail them. A connect or command timeout on `createKeyv` would turn that into an error.
+    - Verified: Redis Cloud DNS failure confirmed, and an invalid-credentials login returns 401 in about 1s. Per the no-restart rule, the stack was not recreated, so a successful login has not been tested yet.
+
+42. Payment-service consumes the Kafka event `stripe.create-customer-id` and creates a Stripe customer for the user.
+    - [main.ts](apps/payment-service/src/main.ts) runs payment-service as a hybrid app: HTTP plus a Kafka consumer (`groupId: payment-consumer`, `autoCommit: false`).
+    - [stripe.consumer.ts](apps/payment-service/src/stripe/stripe.consumer.ts) checks the payload (`userId`, `email`, optional `name`), calls `StripeService.createCustomerId` and commits the offset only after it succeeds. On failure the offset is not committed, so the message is read again after a restart or rebalance. A payload with missing fields is committed and skipped.
+    - `StripeService.createCustomerId` in [stipe.service.ts](apps/payment-service/src/stripe/stipe.service.ts) is idempotent. It skips users who already have a `stripeCustomerId` or don't exist, and it uses the Stripe idempotency key `create-customer-${userId}`. It saves `customer.id` to `User.stripeCustomerId`.
+    - Payment-service now has its own `PrismaService` / `PrismaModule` in [apps/payment-service/src/prisma/](apps/payment-service/src/prisma/), copied from auth-service. `StripeModule` imports it.
+    - Not done yet: the auth-service producer (emit after `user.create` in `registerCustomer`), `depends_on: kafka` in compose, and `KAFKA_BROKER` in `.env.example`.
+    - Verified: `prisma generate` was re-run, because the client was missing `stripeCustomerId`, and `tsc --noEmit` passes for payment-service. Not run end to end.
+
 ## 11. Not set up yet (future work)
 
 - Redis Cloud / Neon credentials are currently committed only to your local `.env` (correctly gitignored) — if this project gets a real deployment pipeline, these need to move to a proper secrets manager rather than living in a plain `.env` file on someone's machine.
 - Redis caching only covers `catalog-service` so far — not yet applied to other services.
 - Postgres only covers `auth-service` so far — every other service that needs persistence still needs its own database wired up.
 - Password hashing — `auth-service` currently stores passwords as plain text (`POST /users`); this needs hashing (e.g. bcrypt/argon2) before it's usable for anything real.
-- Inter-service communication/message broker (e.g. TCP, RabbitMQ, Kafka transports for Nest microservices, or Redis pub/sub).
+- Inter-service communication: Kafka was chosen. The payment-service consumer exists (entry 42); the auth-service producer is not written yet.
 - Shared `libs/` folder for common DTOs/interfaces across services.
 - CI/CD pipeline.
 - Full authentication/authorization flow (login, tokens, guards) in `auth-service` — only user creation/listing exists today.

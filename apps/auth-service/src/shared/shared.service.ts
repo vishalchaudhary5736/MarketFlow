@@ -61,6 +61,14 @@ export class SharedService {
     return this.s3Service.deleteFile(key);
   }
 
+  serializeBigInt<T>(data: T): T {
+    return JSON.parse(
+      JSON.stringify(data, (_, value) =>
+        typeof value === 'bigint' ? value.toString() : value,
+      ),
+    );
+  }
+
   getS3Url(key?: string | null) {
     if (!key) return '';
     if (key.startsWith('http')) return key;

@@ -66,6 +66,7 @@ model User {
   totalOrders             Int            @default(0) @map("total_orders")
   totalSpent              BigInt         @default(0) @map("total_spent")
   lastOrder               DateTime?      @map("last_order")
+  stripeCustomerId        String?        @unique
 
   // Same email may exist once per role (e.g. a customer and a seller account).
   @@unique([email, role])

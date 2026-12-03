@@ -18,13 +18,9 @@ import { ResponseMessage } from '../common/http';
 import { SkipUser } from './dto/skip-user.dto';
 import { PresignedUrlDto } from '../shared/dto/presignedUrl.dto';
 import { UpdateProfile } from './dto/updateProfile.dto';
-import { AuthGaurd } from '../shared/guard/auth.gaurd';
-import { RolesGuard } from '../shared/guard/roles.guard';
+import { MessagePattern, Payload } from '@nestjs/microservices';
 
-// These handlers return the row itself; the global interceptor puts it in the
-// envelope under `data`, and @ResponseMessage supplies the envelope's message.
-@UseGuards(AuthGaurd, RolesGuard)
-@Controller('users')
+@Controller()
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
@@ -66,13 +62,13 @@ export class UsersController {
     return this.usersService.skipProfile(req.user.sub, dto.skip);
   }
 
-  @Post('generate-presigned-url')
-  createPresingedUrl(@Req() req: extendRequest, @Body() dto: PresignedUrlDto) {
-    return this.usersService.generatePresignedUrl(dto, req.user.sub);
+  @MessagePattern('users.generate-presigned-url')
+  createPresingedUrl(@Payload() dto: PresignedUrlDto & { userId: string }) {
+    return this.usersService.generatePresignedUrl(dto);
   }
 
-  @Post('update-profile')
-  updateProfile(@Req() req: extendRequest, @Body() dto: UpdateProfile) {
-    return this.usersService.updateProfile(dto, req.user.sub);
+  @MessagePattern('users.update-profile')
+  updateProfile(@Payload() dto: UpdateProfile & { userId: string }) {
+    return this.usersService.updateProfile(dto);
   }
 }

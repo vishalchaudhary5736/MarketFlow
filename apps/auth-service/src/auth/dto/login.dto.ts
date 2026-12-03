@@ -2,6 +2,7 @@ import {
   IsBoolean,
   IsEmail,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Matches,
   MaxLength,
@@ -60,4 +61,8 @@ export class LoginDto {
   @IsBoolean()
   @IsNotEmpty()
   remember: boolean;
+
+  @IsString()
+  @IsOptional()
+  userAgent: string;
 }

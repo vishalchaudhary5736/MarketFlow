@@ -16,4 +16,7 @@ export class VerifyOtpDto {
   @IsString()
   @Matches(/^\d{4}$/, { message: 'otp must be exactly 4 digits' })
   otp: string;
+
+  @IsString()
+  userAgent?: string;
 }

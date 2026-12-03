@@ -7,6 +7,7 @@ import { SharedService } from './shared.service';
 import { S3Service } from './config/s3Config';
 import { ConfigModule } from '@nestjs/config';
 import { join } from 'path';
+import { ClientsModule, Transport } from '@nestjs/microservices';
 
 @Module({
   imports: [
@@ -34,8 +35,23 @@ import { join } from 'path';
           '15m') as JwtSignOptions['expiresIn'],
       },
     }),
+    ClientsModule.register([
+      {
+        name: 'AUTH_KAFKA_PRODUCER',
+        transport: Transport.KAFKA,
+        options: {
+          client: {
+            clientId: 'api-service',
+            brokers: (process.env.KAFKA_BROKER || 'kafka:9092').split(','),
+          },
+          consumer: {
+            groupId: 'auth-service-consumer',
+          },
+        },
+      },
+    ]),
   ],
   providers: [SharedService, S3Service],
-  exports: [PrismaModule, JwtModule, SharedService],
+  exports: [PrismaModule, SharedService, ClientsModule],
 })
 export class SharedModule {}

@@ -1,17 +1,22 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
+import { Transport } from '@nestjs/microservices';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { rawBody: true });
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
-  await app.listen(process.env.PAYMENT_SERVICE_PORT ?? 3007);
+  const app = await NestFactory.createMicroservice(AppModule, {
+    transport: Transport.KAFKA,
+    options: {
+      client: {
+        clientId: 'payment-service',
+        brokers: [process.env.KAFKA_BROKER!],
+      },
+      consumer: {
+        groupId: 'payment-consumer',
+      },
+    },
+  });
+
+  await app.listen();
 }
 bootstrap();

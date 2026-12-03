@@ -12,23 +12,19 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { AdminLogin } from './dto/admin-login.dto';
 import { AuthService } from './auth.service';
 import type { Response } from 'express';
-import { AuthGaurd } from '../shared/guard/auth.gaurd';
-import { RolesGuard } from '../shared/guard/roles.guard';
-import { Public } from '../shared/guard/public.decorator';
-import { TwoFactorStep } from '../shared/guard/two.factor.decorator';
 import { TwoFaService } from './two.factor.service';
-import { TwoFaRecoveryDto } from './dto/2fa-recovery.dto';
-import { TwoFaCodeDto } from './dto/two-fa-code.dto';
-import { LogoutDto } from './dto/logout.dto';
 import type { adminPRequest } from '../shared/shared.types';
+import { AdminLogin } from './dto/admin-login.dto';
+import { LogoutDto } from './dto/logout.dto';
+import { TwoFaCodeDto } from './dto/two-fa-code.dto';
+import { TwoFaRecoveryDto } from './dto/2fa-recovery.dto';
+import { MessagePattern, Payload } from '@nestjs/microservices';
 
 const STRICT_LIMIT = { default: { limit: 5, ttl: 60_000 } };
 
 @Controller('admin')
-@UseGuards(AuthGaurd, RolesGuard)
 // @UseGuards(ThrottlerGuard)
 export class AdminAuthcontroller {
   constructor(
@@ -36,7 +32,6 @@ export class AdminAuthcontroller {
     private readonly twoFaService: TwoFaService,
   ) {}
 
-  @Public()
   @Post('auth/login')
   @HttpCode(HttpStatus.OK)
   @Throttle(STRICT_LIMIT)
@@ -48,14 +43,14 @@ export class AdminAuthcontroller {
     return this.authService.adminLogin(dto, userAgent, res);
   }
 
-  @TwoFactorStep('2fa_setup')
+  // @TwoFactorStep('2fa_setup')
   @Post('auth/2fa/setup')
   @HttpCode(HttpStatus.OK)
   twofaSetup(@Req() req) {
     return this.twoFaService.twoFaSetup(req.user.sub);
   }
 
-  @TwoFactorStep('2fa_setup')
+  // @TwoFactorStep('2fa_setup')
   @Post('auth/2fa/setup-confirm')
   @HttpCode(HttpStatus.OK)
   @Throttle(STRICT_LIMIT)
@@ -73,7 +68,7 @@ export class AdminAuthcontroller {
     );
   }
 
-  @TwoFactorStep('2fa_verify')
+  // @TwoFactorStep('2fa_verify')
   @Post('auth/2fa/verify')
   @HttpCode(HttpStatus.OK)
   @Throttle(STRICT_LIMIT)
@@ -91,7 +86,7 @@ export class AdminAuthcontroller {
     );
   }
 
-  @TwoFactorStep('2fa_verify')
+  // @TwoFactorStep('2fa_verify')
   @Post('auth/2fa/recovery')
   @Throttle(STRICT_LIMIT)
   twoFaRecovery(
@@ -113,14 +108,8 @@ export class AdminAuthcontroller {
     return this.twoFaService.resetTwoFactor(req.user.sub);
   }
 
-  @Post('logout')
-  @HttpCode(HttpStatus.OK)
-  @Throttle(STRICT_LIMIT)
-  logoutAdmin(
-    @Req() req: adminPRequest,
-    @Body() dto: LogoutDto,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    return this.authService.logout(req.user, dto, res);
+  @MessagePattern('auth.admin-logout')
+  logout(@Payload() dto: LogoutDto) {
+    return this.authService.logout(dto);
   }
 }
