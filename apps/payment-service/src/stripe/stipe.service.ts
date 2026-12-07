@@ -1,29 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   CreateCustomerIdEvent,
   updateCustomerEmailEvent,
 } from '../payment.type';
+import { StripeConnect } from '../shared/stipe.connect';
 
 @Injectable()
 export class StripeService {
-  public readonly stripe: Stripe;
   private readonly logger = new Logger(StripeService.name);
+  private readonly stripe: Stripe;
 
   constructor(
-    private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
+    stripeService: StripeConnect,
   ) {
-    const secretKey = this.configService.getOrThrow<string>(
-      'SENDBOX_STRIPE_SECRET_KEY',
-    );
-
-    if (!secretKey) {
-      throw new Error('STRIPE_SECRET_KEY is missing');
-    }
-    this.stripe = new Stripe(secretKey);
+    this.stripe = stripeService.stripe;
   }
 
   async createCustomerId({

@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { AuthServiceModule } from './auth-service.module';
+import { RpcExceptionFilter } from './common/rpc-exception.filter';
 
 async function bootstrap() {
   const app = await NestFactory.createMicroservice<MicroserviceOptions>(
@@ -16,9 +17,13 @@ async function bootstrap() {
         consumer: {
           groupId: 'auth-service-consumer',
         },
+        subscribe: {
+          fromBeginning: true,
+        },
       },
     },
   );
+  app.useGlobalFilters(new RpcExceptionFilter());
 
   await app.listen();
 

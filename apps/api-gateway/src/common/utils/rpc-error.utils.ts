@@ -5,21 +5,10 @@ import {
 } from '@nestjs/common';
 
 export function handleRpcError(error: any, logger: any) {
-  const rpcError = error?.error ?? error;
+  const rpcError = error?.error || error;
 
-  if (error instanceof HttpException) {
-    throw error;
-  }
-
-  if (rpcError?.statusCode) {
-    throw new HttpException(
-      {
-        success: false,
-        code: rpcError.code,
-        message: rpcError.message,
-      },
-      rpcError.statusCode,
-    );
+  if (rpcError?.statusCode && rpcError?.response) {
+    throw new HttpException(rpcError.response, rpcError.statusCode);
   }
 
   // Handle Kafka timeout

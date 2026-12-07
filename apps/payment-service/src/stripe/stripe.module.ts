@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { StripeService } from './stipe.service';
 import { PrismaModule } from '../prisma/prisma.module';
+import { SharedModule } from '../shared/shared.module';
+import { StripeController } from './stripe.controller';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [SharedModule],
   providers: [StripeService],
-  exports: [StripeService],
+  controllers: [StripeController],
 })
 export class StripeModule {}

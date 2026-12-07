@@ -2,22 +2,25 @@ import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
-import { StripeService } from '../stripe/stipe.service';
+import { StripeConnect } from '../shared/stipe.connect';
 
 @Injectable()
 export class WebhookService {
   private readonly logger = new Logger(WebhookService.name);
+  private readonly stripe: Stripe;
 
   constructor(
-    private readonly stripeService: StripeService,
+    stripeConnect: StripeConnect,
     private readonly configService: ConfigService,
-  ) {}
+  ) {
+    this.stripe = stripeConnect.stripe;
+  }
 
   async handleStripeWebhook(rawBody: Buffer, signature: string) {
     let event: Stripe.Event;
 
     try {
-      event = this.stripeService.stripe.webhooks.constructEvent(
+      event = this.stripe.webhooks.constructEvent(
         rawBody,
         signature,
         this.configService.getOrThrow<string>('SENDBOX_STRIPE_SECRET_KEY'),

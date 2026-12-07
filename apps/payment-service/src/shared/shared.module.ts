@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ClientsModule, Transport } from '@nestjs/microservices';
+import { PrismaModule } from '../prisma/prisma.module';
+import { StripeConnect } from './stipe.connect';
 
 @Module({
   imports: [
@@ -19,6 +21,9 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
         },
       },
     ]),
+    PrismaModule,
   ],
+  providers: [StripeConnect],
+  exports: [ClientsModule, PrismaModule, StripeConnect],
 })
 export class SharedModule {}

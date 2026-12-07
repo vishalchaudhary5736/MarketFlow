@@ -68,7 +68,24 @@ export class AuthClientService implements OnModuleInit, OnModuleDestroy {
   }
 
   async register(data: CustomerRegisterDto) {
-    return firstValueFrom(this.authClient.send('auth.register', data));
+    try {
+      const result = await firstValueFrom(
+        this.authClient.send('auth.register', data),
+      );
+
+      this.logger.log('REsult=', JSON.stringify(result));
+
+      if (!result || result.success !== true || !result.data) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
   }
 
   async login(data: LoginDto, res: Response, userAgent?: string) {
@@ -78,6 +95,8 @@ export class AuthClientService implements OnModuleInit, OnModuleDestroy {
       const result = await firstValueFrom(
         this.authClient.send('auth.login', modifyData),
       );
+
+      this.logger.log('REsult=', JSON.stringify(result));
 
       if (
         !result ||
@@ -100,6 +119,7 @@ export class AuthClientService implements OnModuleInit, OnModuleDestroy {
         data: responseData,
       };
     } catch (error) {
+      this.logger.error('REsult=', JSON.stringify(error));
       handleRpcError(error, this.logger);
     }
   }

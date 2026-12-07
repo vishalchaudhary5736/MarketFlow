@@ -12,7 +12,10 @@ async function bootstrap() {
         brokers: [process.env.KAFKA_BROKER!],
       },
       consumer: {
-        groupId: 'payment-consumer',
+        groupId: 'payment-service-consumer',
+      },
+      subscribe: {
+        fromBeginning: true,
       },
     },
   });

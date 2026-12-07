@@ -389,7 +389,15 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
       this.logger.debug(`OTP for ${user.email}: ${otp}`);
     }
 
-    this.authClient.emit('stripe.create-customer', {});
+    const kafkaData = {
+      userId: user.id,
+      email: user.email,
+      name: user?.lastName
+        ? `${user?.firstName} ${user?.lastName}`
+        : `${user?.firstName}`,
+    };
+
+    this.authClient.emit('stripe.create-customer', kafkaData);
 
     return {
       success: true,

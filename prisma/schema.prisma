@@ -84,3 +84,49 @@ model RecoveryCode {
 
   @@index([userId])
 }
+
+enum PaymentMethodType {
+  CARD
+  US_BANK_ACCOUNT
+}
+
+enum PaymentMethodStatus {
+  PENDING
+  ACTIVE
+  FAILED
+  REMOVED
+}
+
+model PaymentMethod {
+  id                    String @id @default(uuid()) @db.Uuid
+  userId                String @map("user_id") @db.Uuid
+  stripePaymentMethodId String @unique @map("stipe_payment_method")
+  stripeCustomerId      String @map("stripe_customer_id")
+  stripeSetupIntentId   String @map("stripe_setup_intent_id")
+
+  type      PaymentMethodType
+  status    PaymentMethodStatus
+  isDefault Boolean             @default(false) @map("is_default")
+
+  last4       String  @map("last_digit")
+  holderName  String? @map("holder_name")
+  fingerprint String
+
+  brand          String?
+  expMonth       Int?    @map("exp_month")
+  expYear        Int?    @map("exp_year")
+  funding        String?
+  billingCountry String?
+
+  bankName          String?  @map("bank_name")
+  accountType       String?  @map("account_type")
+  accountHolderType String?  @map("account_holder_type")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@index([userId, status])
+  @@index([userId, status, type])
+  @@index([userId, type])
+  @@index([userId, fingerprint])
+  @@index([fingerprint])
+}
