@@ -110,6 +110,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
     @Headers('user-agent') userAgent?: string,
   ) {
+    console.log('refresh Token=>', req?.cookies?.refreshToken);
     return this.authClient.refresh(
       req.cookies?.refreshToken as string | undefined,
       res,

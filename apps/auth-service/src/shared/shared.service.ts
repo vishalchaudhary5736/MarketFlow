@@ -19,15 +19,21 @@ import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueValue } from './crypto.util';
 import { S3Service } from './config/s3Config';
 import { PresignedUrlDto } from './dto/presignedUrl.dto';
+import { ChangeEmailDto } from '../users/dto/chagne-email.dto';
 
 export interface CachedSession {
   sessionId: string;
   userId: string;
   tokenHash: string;
-  refreshTokenHash: string;
+  refreshTokenHash?: string;
   userAgent: string | null;
   createdAt: string;
 }
+type ChangeEmailStatus = {
+  newEmail: string;
+  userId: string;
+  otp: string;
+};
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_LENGTH = 4;
@@ -87,14 +93,16 @@ export class SharedService {
     sessionId: string;
     userId: string;
     token: string;
-    refreshToken: string;
+    refreshToken?: string;
   }) {
     // Only hashes are kept, so a Redis dump cannot be replayed as tokens.
     const session: CachedSession = {
       sessionId,
       userId,
       tokenHash: this.hashToken(token),
-      refreshTokenHash: this.hashToken(refreshToken),
+      ...(refreshToken
+        ? { refreshTokenHash: this.hashToken(refreshToken) }
+        : {}),
       userAgent: userAgent ?? null,
       createdAt: new Date().toISOString(),
     };
@@ -144,6 +152,62 @@ export class SharedService {
       remaining,
       this.sessionTTL,
     );
+  }
+
+  async changeEmailRedis(dto: ChangeEmailDto) {
+    try {
+      const resultOtp = await this.generateOtpNew();
+      const data = {
+        newEmail: dto.newEmail,
+        userId: dto.userId,
+        otp: resultOtp.otpHash,
+      };
+
+      const key = `users:email-change:${dto.userId}`;
+      await this.cacheService.set<ChangeEmailStatus>(key, data, 600000);
+      this.logger.log('OTP result:', resultOtp);
+      return resultOtp.otp;
+    } catch (error) {
+      this.logger.error('Redis changeEmail', error);
+    }
+  }
+
+  async checkEmailChangeStatus(userId: string) {
+    try {
+      const key = `users:email-change:${userId}`;
+
+      const [fetchRecord, remainingTTL] = await Promise.all([
+        this.cacheService.get<ChangeEmailStatus>(key),
+        this.cacheService.ttl(key),
+      ]);
+      return { fetchRecord, remainingTTL };
+    } catch (error) {
+      this.logger.error('Redis changeEmail', error);
+    }
+  }
+
+  async verifyOtp(otpType: string, otp: string, userId: string) {
+    try {
+      let key: string;
+      if (otpType === 'MOBILE') {
+        key = `users:mobile-change:${userId}`;
+      } else {
+        key = `users:email-change:${userId}`;
+      }
+      const value = await this.cacheService.get<ChangeEmailStatus>(key);
+
+      if (value && value?.otp) {
+        const isValidOtp = this.otpMatches(otp, value.otp);
+        if (isValidOtp) {
+          await this.cacheService.del(key);
+        }
+        return { success: true, data: { isvalidOtp: isValidOtp } };
+      } else {
+        return { success: false };
+      }
+    } catch (error) {
+      this.logger.error('Redis verifyOtp', error);
+    }
   }
 
   /** Ends every session for a user — password change, "sign out everywhere". */
@@ -206,6 +270,12 @@ export class SharedService {
     const otp = String(randomInt(0, max)).padStart(OTP_LENGTH, '0');
     await this.storeOtpHash(otpType, identifier, this.hashOtp(otp));
     return otp;
+  }
+
+  async generateOtpNew() {
+    const max = 10 ** 6;
+    const otp = String(randomInt(0, max)).padStart(OTP_LENGTH, '0');
+    return { otp, otpHash: this.hashOtp(otp) };
   }
 
   hashOtp(otp: string): string {
@@ -381,7 +451,7 @@ export class SharedService {
   /** True when `refreshToken` is the one this session was last issued. */
   refreshTokenMatches(session: CachedSession, refreshToken: string): boolean {
     const candidate = Buffer.from(this.hashToken(refreshToken), 'hex');
-    const expected = Buffer.from(session.refreshTokenHash, 'hex');
+    const expected = Buffer.from(session.refreshTokenHash!, 'hex');
 
     return (
       candidate.length === expected.length &&

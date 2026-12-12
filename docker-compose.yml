@@ -55,7 +55,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_USERNAME: ""
@@ -76,7 +76,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_USERNAME: ""
@@ -97,7 +97,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      NODE_ENV: production
+      NODE_ENV: development
     ports:
       - "${PAYMENT_SERVICE_PORT:-3007}:${PAYMENT_SERVICE_PORT:-3007}"
     restart: unless-stopped

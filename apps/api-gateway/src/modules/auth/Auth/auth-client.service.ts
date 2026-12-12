@@ -111,7 +111,9 @@ export class AuthClientService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      this.setRefreshCookie(res, result.data.refreshToken);
+      if (data.remember) {
+        this.setRefreshCookie(res, result.data.refreshToken);
+      }
 
       const { refreshToken, ...responseData } = result.data;
       return {
@@ -307,6 +309,8 @@ export class AuthClientService implements OnModuleInit, OnModuleDestroy {
           'Invalid response from authentication service',
         );
       }
+
+      this.setRefreshCookie(res, result.data.refreshToken);
 
       return result;
     } catch (error) {

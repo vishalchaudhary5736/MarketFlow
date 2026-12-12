@@ -70,6 +70,7 @@ model User {
 
   // Same email may exist once per role (e.g. a customer and a seller account).
   @@unique([email, role])
+  @@unique([email, role, status])
   // Same mobile number may exist once per role.
   @@unique([countryCode, mobileNumber, role])
 }
@@ -129,4 +130,45 @@ model PaymentMethod {
   @@index([userId, type])
   @@index([userId, fingerprint])
   @@index([fingerprint])
+}
+
+enum ADDRESS_TYPE {
+  HOME
+  WORK
+  OTHER
+}
+
+enum ADDRESS_STATUS {
+  ACTIVE
+  REMOVED
+}
+
+model UserAddress {
+  id           String                                 @id @default(uuid()) @db.Uuid
+  userId       String                                 @map("user_id") @db.Uuid
+  name         String
+  countryCode  String                                 @map("country_code")
+  mobileNumber String                                 @map("mobile_number")
+  pincode      String                                 @map("pin_code")
+  city         String
+  state        String
+  country      String
+  addressLine1 String?                                @map("address_line_1")
+  addressLine2 String                                 @map("address_line_2")
+  landmark     String?
+  addressType  ADDRESS_TYPE                           @default(HOME) @map("address_type")
+  longitude    Float                                  @db.DoublePrecision
+  latitude     Float                                  @db.DoublePrecision
+  location     Unsupported("geography(Point, 4326)")?
+  isDefault    Boolean                                @default(false) @map("is_default")
+  status       ADDRESS_STATUS                         @default(ACTIVE)
+  createdAt    DateTime                               @default(now()) @map("created_at")
+  updatedAt    DateTime                               @default(now()) @map("updated_at")
+
+  @@index([userId])
+  @@index([userId, isDefault])
+  @@index([userId, status])
+  @@index([userId, status, addressType])
+  @@index([location], type: Gist)
+  @@map("user_addresses")
 }

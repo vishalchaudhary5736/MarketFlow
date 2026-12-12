@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Injectable,
   InternalServerErrorException,
@@ -11,6 +12,16 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { PresignedUrlDto } from '../shared/dto/presignedUrl.dto';
 import { UpdateProfile } from './dto/updateProfile.dto';
+import { AddAddressDto } from './dto/add-address.dto';
+import {
+  ADDRESS_STATUS,
+  UserRole,
+  UserStatus,
+} from '../../../../generated/prisma/enums';
+import { Prisma } from '../../../../generated/prisma/client';
+import { UpdateAddressDto } from './dto/update-address.dto';
+import { ChangeEmailDto } from './dto/chagne-email.dto';
+import { VerifyChangesDto } from './dto/verify-changes.dto';
 
 @Injectable()
 export class UsersService {
@@ -192,7 +203,6 @@ export class UsersService {
     }
   }
 
-  // Orders reference users, so rows are retired rather than removed.
   async softDelete(id: string): Promise<PublicUser> {
     await this.findOne(id);
     return this.sharedService.prisma.user.update({
@@ -200,5 +210,321 @@ export class UsersService {
       data: { deletedAt: new Date(), status: 'DELETED' },
       omit: { passwordHash: true },
     });
+  }
+
+  async addAddress(data: AddAddressDto & { userId: string }) {
+    const MAX_ADDRESS = 3;
+
+    return this.sharedService.prisma.$transaction(
+      async (tx) => {
+        const addresses = await tx.userAddress.findMany({
+          where: {
+            userId: data.userId,
+            status: ADDRESS_STATUS.ACTIVE,
+          },
+          select: {
+            addressType: true,
+          },
+          take: MAX_ADDRESS,
+        });
+
+        if (addresses.length >= MAX_ADDRESS) {
+          throw new BadRequestException(
+            `You can add a maximum of ${MAX_ADDRESS} addresses`,
+          );
+        }
+        if (addresses.length === 0) {
+          data.isDefault = true;
+        }
+
+        const isExistAddress = addresses.some(
+          (address) => address.addressType === data.addressType,
+        );
+
+        if (isExistAddress) {
+          throw new BadRequestException(
+            'Address with the same type already exists',
+          );
+        }
+
+        const isDefault = addresses.length === 0 || data.isDefault === true;
+
+        if (isDefault && addresses.length > 0) {
+          await tx.userAddress.updateMany({
+            where: {
+              userId: data.userId,
+              status: ADDRESS_STATUS.ACTIVE,
+              isDefault: true,
+            },
+            data: {
+              isDefault: false,
+            },
+          });
+        }
+
+        // Create new address
+        await tx.userAddress.create({
+          data: {
+            ...data,
+            isDefault,
+          },
+        });
+
+        return {
+          success: true,
+          message: 'Address added successfully',
+        };
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
+    );
+  }
+
+  async addressList(data: { userId: string }) {
+    const result = await this.sharedService.prisma.userAddress.findMany({
+      where: { userId: data.userId, status: ADDRESS_STATUS.ACTIVE },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return { success: true, data: result };
+  }
+
+  async setDefaultAddress(data: { userId: string; id: string }) {
+    return this.sharedService.prisma.$transaction(async (tx) => {
+      const address = await tx.userAddress.findFirst({
+        where: {
+          id: data.id,
+          userId: data.userId,
+          status: ADDRESS_STATUS.ACTIVE,
+        },
+        select: { id: true, isDefault: true },
+      });
+      if (!address) {
+        throw new NotFoundException('Address not found');
+      }
+
+      if (address.isDefault) {
+        return {
+          success: true,
+          message: 'Address is already set as default',
+        };
+      }
+
+      await tx.userAddress.updateMany({
+        where: {
+          userId: data.userId,
+          status: ADDRESS_STATUS.ACTIVE,
+          isDefault: true,
+        },
+        data: {
+          isDefault: false,
+        },
+      });
+
+      await tx.userAddress.update({
+        where: {
+          id: data.id,
+          userId: data.userId,
+          status: ADDRESS_STATUS.ACTIVE,
+        },
+        data: {
+          isDefault: true,
+        },
+      });
+
+      return {
+        success: true,
+        message: 'Address set as default',
+      };
+    });
+  }
+
+  async removeAddress(data: { userId: string; id: string }) {
+    return this.sharedService.prisma.$transaction(async (tx) => {
+      const address = await tx.userAddress.findFirst({
+        where: {
+          id: data.id,
+          userId: data.userId,
+          status: ADDRESS_STATUS.ACTIVE,
+        },
+        select: { id: true, isDefault: true },
+      });
+      if (!address) {
+        throw new NotFoundException('Address not found');
+      }
+
+      await tx.userAddress.update({
+        where: { id: data.id },
+        data: { status: ADDRESS_STATUS.REMOVED, isDefault: false },
+      });
+
+      if (address.isDefault) {
+        const nextAddress = await tx.userAddress.findFirst({
+          where: {
+            userId: data.userId,
+            status: ADDRESS_STATUS.ACTIVE,
+          },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true },
+        });
+        if (nextAddress) {
+          await tx.userAddress.update({
+            where: { id: nextAddress.id },
+            data: { isDefault: true },
+          });
+        }
+      }
+
+      return { success: true, message: 'Address removed successfully' };
+    });
+  }
+
+  async updateAddress(data: {
+    userId: string;
+    id: string;
+    updatedData: UpdateAddressDto;
+  }) {
+    return this.sharedService.prisma.$transaction(async (tx) => {
+      const address = await tx.userAddress.findUnique({
+        where: {
+          id: data.id,
+        },
+        select: { id: true, isDefault: true },
+      });
+      if (!address) {
+        throw new NotFoundException('Address not found');
+      }
+
+      await tx.userAddress.update({
+        where: { id: data.id },
+        data: { ...data.updatedData },
+      });
+
+      if (data?.updatedData?.isDefault) {
+        await tx.userAddress.updateMany({
+          where: {
+            userId: data.userId,
+            status: ADDRESS_STATUS.ACTIVE,
+            id: { not: data.id },
+          },
+          data: { isDefault: false },
+        });
+      }
+
+      return { success: true, message: 'Address updated successfully' };
+    });
+  }
+
+  async changeEmail(data: ChangeEmailDto) {
+    this.logger.log('Change Email:', data);
+    const isExistOtpCache = await this.changeEmailStatus({
+      userId: data.userId,
+    });
+    if (isExistOtpCache?.data?.pending) {
+      return { success: true, message: 'OTP sent to your new email address.' };
+    }
+    const userData = await this.sharedService.prisma.user.findUnique({
+      where: { id: data.userId },
+      select: { passwordHash: true },
+    });
+    if (!userData) throw new NotFoundException('Invalid userId.');
+
+    const [isValidPassword, isEmailExist] = await Promise.all([
+      this.sharedService.comparePassword(data.password, userData.passwordHash),
+      this.sharedService.prisma.user.findFirst({
+        where: {
+          email: data.newEmail,
+          status: UserStatus.ACTIVE,
+          role: UserRole.CUSTOMER,
+        },
+      }),
+    ]);
+    if (!isValidPassword) throw new BadRequestException('Wrong Password');
+    if (isEmailExist)
+      throw new BadRequestException(
+        'Email already registered. try another email address.',
+      );
+
+    await this.sharedService.changeEmailRedis(data);
+    return { success: true, message: 'OTP sent to your new email address.' };
+  }
+
+  async changeEmailStatus(data: { userId: string }) {
+    this.logger.log('ChangeEmailStatus:', data);
+    const cacheData = await this.sharedService.checkEmailChangeStatus(
+      data.userId,
+    );
+    this.logger.log('cacheData:', cacheData);
+    if (cacheData?.remainingTTL && cacheData?.fetchRecord) {
+      return {
+        success: true,
+        data: {
+          pending: true,
+          newEmail: cacheData?.fetchRecord?.newEmail,
+          expiresIn: cacheData?.remainingTTL,
+          durationType: 'minutes',
+        },
+      };
+    }
+    return {
+      success: true,
+      data: {
+        pending: false,
+      },
+    };
+  }
+  async verifyChanges(data: VerifyChangesDto) {
+    try {
+      this.logger.log('ChangeEmailStatus:', data);
+      const cacheData = await this.sharedService.verifyOtp(
+        data.otpType,
+        data.otp,
+        data.userId,
+      );
+      if (cacheData?.success) {
+        if (!cacheData?.data?.isvalidOtp) {
+          return { success: true, message: 'Invalid OTP. Please try again.' };
+        }
+      } else {
+        return { success: false, message: 'OTP expired. Generate new OTP.' };
+      }
+      type modifyChangesType = {
+        mobileNumber?: string;
+        isMobileVerified?: boolean;
+        mobileVerifiedAt?: Date;
+        email?: string;
+        countryCode?: string;
+        emailVerifiedAt?: Date;
+        isEmailVerified?: boolean;
+      };
+      const modifyChanges: modifyChangesType = {};
+      if (data.otpType === 'MOBILE') {
+        modifyChanges.mobileNumber = data.mobileNumber;
+        modifyChanges.isMobileVerified == true;
+        modifyChanges.mobileVerifiedAt == new Date();
+        modifyChanges.countryCode == data.countryCode;
+      } else {
+        modifyChanges.email = data.email;
+        modifyChanges.emailVerifiedAt = new Date();
+        modifyChanges.isEmailVerified = true;
+      }
+
+      await this.sharedService.prisma.user.update({
+        where: { id: data.userId },
+        data: modifyChanges,
+      });
+
+      return {
+        success: true,
+        message:
+          data.otpType === 'MOBILE'
+            ? 'Mobile number changed successfully.'
+            : 'Email changed successfully',
+      };
+    } catch (error) {
+      this.logger.error('VerifyChanges:', error);
+      throw new InternalServerErrorException(error);
+    }
   }
 }

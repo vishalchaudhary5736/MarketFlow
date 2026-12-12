@@ -880,20 +880,6 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return lockedUntil;
   }
 
-  /**
-   * Mints a session id, signs the token pair against it, and caches the
-   * session. Every entry point that hands out tokens goes through here, so a
-   * session always exists for a token that was issued.
-   */
-  /**
-   * Swaps the refresh-token cookie for a new access token.
-   *
-   * The refresh token is rotated on every call: the session keeps only the
-   * hash of the newest one. An older token that still verifies means it was
-   * copied and used after the owner refreshed, so the whole session is
-   * revoked. Every failure also clears the cookie, so the client can go
-   * straight to sign-in.
-   */
   async refresh(
     refreshToken: string | undefined,
     userAgent: string | undefined,
