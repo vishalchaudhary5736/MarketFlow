@@ -22,10 +22,16 @@ import { Prisma } from '../../../../generated/prisma/client';
 import { UpdateAddressDto } from './dto/update-address.dto';
 import { ChangeEmailDto } from './dto/chagne-email.dto';
 import { VerifyChangesDto } from './dto/verify-changes.dto';
+import { ChangeMobileDto } from './dto/change-mobile.dto';
+import { SendOtpDto } from './dto/send-otp.dto';
 
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
+  private readonly BY_PASS_EMAIL_VERIFICATION =
+    (process.env.BY_PASS_EMAIL_VERIFICATION ?? 'true') === 'true';
+  private readonly BY_PASS_MOBILE_VERIFICATION =
+    (process.env.BY_PASS_MOBILE_VERIFICATION ?? 'true') === 'true';
   constructor(private readonly sharedService: SharedService) {}
 
   async skipProfile(userId: string, skip: boolean) {
@@ -137,6 +143,24 @@ export class UsersService {
         'Unable to update profile. Please try again later.',
       );
     }
+  }
+
+  async me(dto: { userId: string }) {
+    const result = await this.sharedService.prisma.user.findUnique({
+      where: { id: dto.userId },
+      omit: {
+        agreeTerms: true,
+        passwordHash: true,
+        isProfileSkip: true,
+        failedLoginAttempts: true,
+        lockedUntil: true,
+      },
+    });
+    return this.sharedService.serializeBigInt({
+      success: true,
+      message: 'Success',
+      data: { userDetail: result },
+    });
   }
 
   async generatePresignedUrl(dto: PresignedUrlDto & { userId: string }) {
@@ -420,6 +444,7 @@ export class UsersService {
     this.logger.log('Change Email:', data);
     const isExistOtpCache = await this.changeEmailStatus({
       userId: data.userId,
+      changesType: 'EMAIL',
     });
     if (isExistOtpCache?.data?.pending) {
       return { success: true, message: 'OTP sent to your new email address.' };
@@ -446,14 +471,72 @@ export class UsersService {
         'Email already registered. try another email address.',
       );
 
-    await this.sharedService.changeEmailRedis(data);
+    if (!this.BY_PASS_EMAIL_VERIFICATION) {
+      await this.sharedService.changeEmailRedis(data);
+    }
+
     return { success: true, message: 'OTP sent to your new email address.' };
   }
+  async changeMobile(data: ChangeMobileDto) {
+    this.logger.log('Change Mobile:', data);
 
-  async changeEmailStatus(data: { userId: string }) {
+    const userData = await this.sharedService.prisma.user.findUnique({
+      where: { id: data.userId },
+      select: { passwordHash: true, mobileNumber: true, countryCode: true },
+    });
+    if (!userData) throw new NotFoundException('Invalid userId.');
+
+    if (userData?.countryCode) {
+      if (
+        userData?.countryCode === data.countryCode &&
+        userData.mobileNumber === data.mobileNumber
+      ) {
+        throw new BadRequestException(
+          "New phone number can't be same as old phone number",
+        );
+      }
+    }
+
+    const isExistOtpCache = await this.changeEmailStatus({
+      userId: data.userId,
+      changesType: 'MOBILE',
+    });
+    if (isExistOtpCache?.data?.pending) {
+      return { success: true, message: 'OTP sent to your new phone number.' };
+    }
+
+    const isExistUser = await this.sharedService.prisma.user.findFirst({
+      where: {
+        mobileNumber: data.mobileNumber,
+        countryCode: data.countryCode,
+        status: UserStatus.ACTIVE,
+        role: UserRole.CUSTOMER,
+      },
+    });
+
+    if (isExistUser)
+      throw new BadRequestException(
+        'Phone number already registered. try another phone number.',
+      );
+
+    if (!this.BY_PASS_MOBILE_VERIFICATION) {
+      await this.sharedService.changeMobileRedis(data);
+    }
+
+    return {
+      success: true,
+      message: 'OTP sent to your new mobile number through SMS.',
+    };
+  }
+
+  async changeEmailStatus(data: {
+    userId: string;
+    changesType: 'MOBILE' | 'EMAIL';
+  }) {
     this.logger.log('ChangeEmailStatus:', data);
     const cacheData = await this.sharedService.checkEmailChangeStatus(
       data.userId,
+      data.changesType,
     );
     this.logger.log('cacheData:', cacheData);
     if (cacheData?.remainingTTL && cacheData?.fetchRecord) {
@@ -461,7 +544,12 @@ export class UsersService {
         success: true,
         data: {
           pending: true,
-          newEmail: cacheData?.fetchRecord?.newEmail,
+          ...(cacheData?.fetchRecord?.newEmail
+            ? { newEmail: cacheData?.fetchRecord?.newEmail }
+            : {
+                mobileNumber: cacheData?.fetchRecord?.mobileNumber,
+                countryCode: cacheData?.fetchRecord?.countryCode,
+              }),
           expiresIn: cacheData?.remainingTTL,
           durationType: 'minutes',
         },
@@ -477,18 +565,22 @@ export class UsersService {
   async verifyChanges(data: VerifyChangesDto) {
     try {
       this.logger.log('ChangeEmailStatus:', data);
-      const cacheData = await this.sharedService.verifyOtp(
-        data.otpType,
-        data.otp,
-        data.userId,
-      );
-      if (cacheData?.success) {
-        if (!cacheData?.data?.isvalidOtp) {
-          return { success: true, message: 'Invalid OTP. Please try again.' };
+
+      if (!this.BY_PASS_EMAIL_VERIFICATION) {
+        const cacheData = await this.sharedService.verifyOtp(
+          data.otpType,
+          data.otp,
+          data.userId,
+        );
+        if (cacheData?.success) {
+          if (!cacheData?.data?.isvalidOtp) {
+            return { success: true, message: 'Invalid OTP. Please try again.' };
+          }
+        } else {
+          return { success: false, message: 'OTP expired. Generate new OTP.' };
         }
-      } else {
-        return { success: false, message: 'OTP expired. Generate new OTP.' };
       }
+
       type modifyChangesType = {
         mobileNumber?: string;
         isMobileVerified?: boolean;
@@ -501,14 +593,16 @@ export class UsersService {
       const modifyChanges: modifyChangesType = {};
       if (data.otpType === 'MOBILE') {
         modifyChanges.mobileNumber = data.mobileNumber;
-        modifyChanges.isMobileVerified == true;
-        modifyChanges.mobileVerifiedAt == new Date();
-        modifyChanges.countryCode == data.countryCode;
+        modifyChanges.isMobileVerified = true;
+        modifyChanges.mobileVerifiedAt = new Date();
+        modifyChanges.countryCode = data.countryCode;
       } else {
         modifyChanges.email = data.email;
         modifyChanges.emailVerifiedAt = new Date();
         modifyChanges.isEmailVerified = true;
       }
+
+      this.logger.warn('ModifyChagnes:', modifyChanges);
 
       await this.sharedService.prisma.user.update({
         where: { id: data.userId },
@@ -521,6 +615,109 @@ export class UsersService {
           data.otpType === 'MOBILE'
             ? 'Mobile number changed successfully.'
             : 'Email changed successfully',
+      };
+    } catch (error) {
+      this.logger.error('VerifyChanges:', error);
+      throw new InternalServerErrorException(error);
+    }
+  }
+
+  async sendOtp(data: SendOtpDto) {
+    try {
+      this.logger.log('sendOtp:', data);
+
+      const isExist = await this.sharedService.prisma.user.findUnique({
+        where: {
+          id: data.userId,
+        },
+        omit: { passwordHash: true },
+      });
+
+      if (!isExist) {
+        throw new NotFoundException('Invalid userId. User not found');
+      }
+
+      if (
+        !this.BY_PASS_EMAIL_VERIFICATION ||
+        !this.BY_PASS_MOBILE_VERIFICATION
+      ) {
+        await this.sharedService.sendOtp(data);
+      }
+
+      return {
+        success: true,
+        message:
+          data.otpType === 'MOBILE'
+            ? 'OTP sent to your phone number through SMS. Please verify it.'
+            : 'OTP sent to your email address. Please verify it.',
+      };
+    } catch (error) {
+      this.logger.error('VerifyChanges:', error);
+      throw new InternalServerErrorException(error);
+    }
+  }
+  async verifyOtp(data: SendOtpDto & { otp: string }) {
+    try {
+      this.logger.log('verifyOtp:', data);
+
+      const isExist = await this.sharedService.prisma.user.findUnique({
+        where: {
+          id: data.userId,
+        },
+        omit: { passwordHash: true },
+      });
+
+      if (!isExist) {
+        throw new NotFoundException('Invalid userId. User not found');
+      }
+
+      if (
+        !this.BY_PASS_EMAIL_VERIFICATION ||
+        !this.BY_PASS_MOBILE_VERIFICATION
+      ) {
+        const result = await this.sharedService.verifyOtpResult(data);
+        if (result?.success) {
+          if (!result?.data?.isValid) {
+            throw new BadRequestException({
+              code: 'INVALID_OTP',
+              message: 'Incorrect OTP. Please try again.',
+            });
+          }
+        } else {
+          throw new BadRequestException({
+            code: 'OTP_EXPIRED',
+            message: 'Your OTP has expired. Please request a new OTP.',
+          });
+        }
+      }
+      type modifyChangesType = {
+        isMobileVerified?: boolean;
+        mobileVerifiedAt?: Date;
+        emailVerifiedAt?: Date;
+        isEmailVerified?: boolean;
+      };
+      const modifyChanges: modifyChangesType = {};
+      if (data.otpType === 'MOBILE') {
+        modifyChanges.isMobileVerified = true;
+        modifyChanges.mobileVerifiedAt = new Date();
+      } else {
+        modifyChanges.emailVerifiedAt = new Date();
+        modifyChanges.isEmailVerified = true;
+      }
+
+      this.logger.warn('ModifyChagnes:', modifyChanges);
+
+      await this.sharedService.prisma.user.update({
+        where: { id: data.userId },
+        data: modifyChanges,
+      });
+
+      return {
+        success: true,
+        message:
+          data.otpType === 'MOBILE'
+            ? 'Phone number verified successfully.'
+            : 'Email address verified successfully.',
       };
     } catch (error) {
       this.logger.error('VerifyChanges:', error);

@@ -20,6 +20,8 @@ import { generateUniqueValue } from './crypto.util';
 import { S3Service } from './config/s3Config';
 import { PresignedUrlDto } from './dto/presignedUrl.dto';
 import { ChangeEmailDto } from '../users/dto/chagne-email.dto';
+import { ChangeMobileDto } from '../users/dto/change-mobile.dto';
+import { SendOtpDto } from '../users/dto/send-otp.dto';
 
 export interface CachedSession {
   sessionId: string;
@@ -30,10 +32,20 @@ export interface CachedSession {
   createdAt: string;
 }
 type ChangeEmailStatus = {
-  newEmail: string;
   userId: string;
   otp: string;
-};
+} & (
+  | {
+      newEmail: string;
+      countryCode?: string;
+      mobileNumber?: string;
+    }
+  | {
+      newEmail?: string;
+      countryCode: string;
+      mobileNumber: string;
+    }
+);
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_LENGTH = 4;
@@ -154,6 +166,25 @@ export class SharedService {
     );
   }
 
+  async changeMobileRedis(dto: ChangeMobileDto & { userId: string }) {
+    try {
+      const resultOtp = await this.generateOtpNew();
+      const data = {
+        mobileNumber: dto.mobileNumber,
+        countryCode: dto.countryCode,
+        userId: dto.userId,
+        otp: resultOtp.otpHash,
+      };
+
+      const key = `users:mobile-change:${dto.userId}`;
+      await this.cacheService.set<ChangeEmailStatus>(key, data, 600000);
+      this.logger.log('OTP result:', resultOtp);
+      return resultOtp.otp;
+    } catch (error) {
+      this.logger.error('Redis mobile changes ', error);
+    }
+  }
+
   async changeEmailRedis(dto: ChangeEmailDto) {
     try {
       const resultOtp = await this.generateOtpNew();
@@ -172,9 +203,15 @@ export class SharedService {
     }
   }
 
-  async checkEmailChangeStatus(userId: string) {
+  async checkEmailChangeStatus(
+    userId: string,
+    changesType: 'MOBILE' | 'EMAIL',
+  ) {
     try {
-      const key = `users:email-change:${userId}`;
+      const key =
+        changesType === 'EMAIL'
+          ? `users:email-change:${userId}`
+          : `users:mobile-change:${userId}`;
 
       const [fetchRecord, remainingTTL] = await Promise.all([
         this.cacheService.get<ChangeEmailStatus>(key),
@@ -205,6 +242,59 @@ export class SharedService {
       } else {
         return { success: false };
       }
+    } catch (error) {
+      this.logger.error('Redis verifyOtp', error);
+    }
+  }
+
+  async sendOtp(data: SendOtpDto) {
+    try {
+      let key: string;
+      if (data.otpType === 'MOBILE') {
+        key = `users:mobile-verification:${data.userId}`;
+      } else {
+        key = `users:email-verification:${data.userId}`;
+      }
+
+      const otpResult = await this.generateOtpNew();
+      this.logger.warn('otpResult=>', otpResult);
+      const redisData = {
+        userId: data.userId,
+        otpHash: otpResult.otpHash,
+      };
+      const value = await this.cacheService.set<{
+        userId: string;
+        otpHash: string;
+      }>(key, redisData, 600000);
+
+      return otpResult.otp;
+    } catch (error) {
+      this.logger.error('Redis verifyOtp', error);
+    }
+  }
+
+  async verifyOtpResult(data: SendOtpDto & { otp: string }) {
+    try {
+      let key: string;
+      if (data.otpType === 'MOBILE') {
+        key = `users:mobile-verification:${data.userId}`;
+      } else {
+        key = `users:email-verification:${data.userId}`;
+      }
+
+      const value = await this.cacheService.get<{
+        userId: string;
+        otpHash: string;
+      }>(key);
+
+      if (!value || !value?.otpHash) {
+        return { success: false };
+      }
+      const isValidOtp = await this.otpMatches(data.otp, value.otpHash);
+      if (isValidOtp) {
+        return { success: true, data: { isValid: true } };
+      }
+      return { success: true, data: { isValid: false } };
     } catch (error) {
       this.logger.error('Redis verifyOtp', error);
     }

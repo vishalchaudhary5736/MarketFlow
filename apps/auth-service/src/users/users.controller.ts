@@ -21,42 +21,16 @@ import { AddAddressDto } from './dto/add-address.dto';
 import { UpdateAddressDto } from './dto/update-address.dto';
 import { ChangeEmailDto } from './dto/chagne-email.dto';
 import { VerifyChangesDto } from './dto/verify-changes.dto';
+import { ChangeMobileDto } from './dto/change-mobile.dto';
+import { SendOtpDto } from './dto/send-otp.dto';
 
 @Controller()
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  @Post()
-  create(@Body() dto: CreateUserDto): Promise<PublicUser> {
-    return this.usersService.create(dto);
-  }
-
-  @Get()
-  findAll(): Promise<PublicUser[]> {
-    return this.usersService.findAll();
-  }
-
-  @Get(':id')
-  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<PublicUser> {
-    return this.usersService.findOne(id);
-  }
-
-  @Patch(':id')
-  update(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateUserDto,
-  ): Promise<PublicUser> {
-    return this.usersService.update(id, dto);
-  }
-
-  @Delete(':id')
-  softDelete(@Param('id', ParseUUIDPipe) id: string): Promise<PublicUser> {
-    return this.usersService.softDelete(id);
-  }
-
-  @Post('skip-profile')
-  skipProfile(@Req() req: extendRequest, @Body() dto: SkipUser) {
-    return this.usersService.skipProfile(req.user.sub, dto.skip);
+  @MessagePattern('users.me')
+  me(@Payload() dto: { userId: string }) {
+    return this.usersService.me(dto);
   }
 
   @MessagePattern('users.generate-presigned-url')
@@ -109,11 +83,21 @@ export class UsersController {
     return this.usersService.changeEmail(dto);
   }
 
+  @MessagePattern('users.change-mobile')
+  changeMobile(
+    @Payload()
+    dto: ChangeMobileDto & { userId: string },
+  ) {
+    return this.usersService.changeMobile(dto);
+  }
+
+  //handle both mobile number and email changes (don't go its name)
   @MessagePattern('users.chagne-email-status')
   changeEmailStatus(
     @Payload()
     dto: {
       userId: string;
+      changesType: 'MOBILE' | 'EMAIL';
     },
   ) {
     return this.usersService.changeEmailStatus(dto);
@@ -125,5 +109,21 @@ export class UsersController {
     dto: VerifyChangesDto,
   ) {
     return this.usersService.verifyChanges(dto);
+  }
+
+  @MessagePattern('users.send-otp')
+  sendOtp(
+    @Payload()
+    dto: SendOtpDto,
+  ) {
+    return this.usersService.sendOtp(dto);
+  }
+
+  @MessagePattern('users.verify-otp')
+  verifyOtp(
+    @Payload()
+    dto: SendOtpDto & { otp: string },
+  ) {
+    return this.usersService.verifyOtp(dto);
   }
 }

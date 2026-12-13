@@ -16,6 +16,8 @@ import { AddAddressDto } from '../../../common/dto/add-address.dto';
 import { UpdateAddressDto } from '../../../common/dto/update-address.dto';
 import { ChangeEmailDto } from '../../../common/dto/change-email.dto';
 import { VerifyChangesDto } from '../../../common/dto/verify-changes.dto';
+import { ChangeMobileDto } from '../../../common/dto/change-mobile.dto';
+import { SendOtpDto } from '../../../common/dto/send-otp.dto';
 
 @Injectable()
 export class UserClientService implements OnModuleInit, OnModuleDestroy {
@@ -26,9 +28,13 @@ export class UserClientService implements OnModuleInit, OnModuleDestroy {
     'users.addresses-list',
     'users.set-default-address',
     'users.remove-address',
+    'users.me',
     'users.update-address',
     'users.change-email',
+    'users.verify-otp',
+    'users.change-mobile',
     'users.chagne-email-status',
+    'users.send-otp',
     'users.verify-changes',
   ];
 
@@ -48,6 +54,29 @@ export class UserClientService implements OnModuleInit, OnModuleDestroy {
     await this.userClient.close();
   }
 
+  async me(userId: String) {
+    try {
+      this.logger.log(`user id => `, userId);
+      const modifyData = { userId };
+
+      const result = await firstValueFrom(
+        this.userClient.send('users.me', modifyData),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
   async generatePresignedUrl(dto: PresignedUrlDto, userId: String) {
     try {
       this.logger.log(`Presigned Url => ${dto.files.map((item) => item)}`);
@@ -216,10 +245,11 @@ export class UserClientService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async emailChangeStatus(userId: string) {
+  //used for both email and mobile changes don't go to its name
+  async emailChangeStatus(userId: string, changesType: 'EMAIL' | 'MOBILE') {
     try {
       this.logger.log(`id  `, userId);
-      const modifyData = { userId };
+      const modifyData = { userId, changesType };
 
       const result = await firstValueFrom(
         this.userClient.send('users.chagne-email-status', modifyData),
@@ -235,15 +265,6 @@ export class UserClientService implements OnModuleInit, OnModuleDestroy {
       }
 
       return result;
-      return {
-        success: true,
-        data: {
-          newEmail: 'vishalchaudhary3815@gmail.com',
-          pending: true,
-          expiresIn: 10,
-          durationType: 'minutes',
-        },
-      };
     } catch (error) {
       handleRpcError(error, this.logger);
     }
@@ -275,6 +296,31 @@ export class UserClientService implements OnModuleInit, OnModuleDestroy {
       handleRpcError(error, this.logger);
     }
   }
+
+  async mobileChange(userId: string, dto: ChangeMobileDto) {
+    try {
+      this.logger.log(`id  `, userId, dto);
+
+      const modifyData = { userId, ...dto };
+
+      const result = await firstValueFrom(
+        this.userClient.send('users.change-mobile', modifyData),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
   async verifyChanges(userId: string, email: string, dto: VerifyChangesDto) {
     try {
       this.logger.log(`id  `, userId);
@@ -285,6 +331,56 @@ export class UserClientService implements OnModuleInit, OnModuleDestroy {
 
       const result = await firstValueFrom(
         this.userClient.send('users.verify-changes', modifyData),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
+
+  async sendOtp(userId: string, dto: SendOtpDto) {
+    try {
+      this.logger.log(`id  `, userId);
+
+      const modifyData = { userId, ...dto };
+
+      const result = await firstValueFrom(
+        this.userClient.send('users.send-otp', modifyData),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
+
+  async verifyOtp(userId: string, dto: SendOtpDto & { otp: string }) {
+    try {
+      this.logger.log(`id  `, userId);
+
+      const modifyData = { userId, ...dto };
+
+      const result = await firstValueFrom(
+        this.userClient.send('users.verify-otp', modifyData),
       );
 
       this.logger.log('result:', result);

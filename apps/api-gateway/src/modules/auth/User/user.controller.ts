@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -20,39 +21,18 @@ import { AddAddressDto } from '../../../common/dto/add-address.dto';
 import { UpdateAddressDto } from '../../../common/dto/update-address.dto';
 import { ChangeEmailDto } from '../../../common/dto/change-email.dto';
 import { VerifyChangesDto } from '../../../common/dto/verify-changes.dto';
+import { ChangeMobileDto } from '../../../common/dto/change-mobile.dto';
+import { SendOtpDto } from '../../../common/dto/send-otp.dto';
 
 @UseGuards(AuthGaurd, RolesGuard)
 @Controller('users')
 export class UsersController {
   constructor(private readonly userClient: UserClientService) {}
 
-  //   @Post()
-  //   create(@Body() dto: CreateUserDto): Promise<PublicUser> {
-  //     return this.usersService.create(dto);
-  //   }
-
-  //   @Get(':id')
-  //   findOne(@Param('id', ParseUUIDPipe) id: string): Promise<PublicUser> {
-  //     return this.usersService.findOne(id);
-  //   }
-
-  //   @Patch(':id')
-  //   update(
-  //     @Param('id', ParseUUIDPipe) id: string,
-  //     @Body() dto: UpdateUserDto,
-  //   ): Promise<PublicUser> {
-  //     return this.usersService.update(id, dto);
-  //   }
-
-  //   @Delete(':id')
-  //   softDelete(@Param('id', ParseUUIDPipe) id: string): Promise<PublicUser> {
-  //     return this.usersService.softDelete(id);
-  //   }
-
-  //   @Post('skip-profile')
-  //   skipProfile(@Req() req: extendRequest, @Body() dto: SkipUser) {
-  //     return this.usersService.skipProfile(req.user.sub, dto.skip);
-  //   }
+  @Get('me')
+  findOne(@Req() req: extendRequest) {
+    return this.userClient.me(req?.user.sub);
+  }
 
   @Post('generate-presigned-url')
   createPresingedUrl(@Req() req: extendRequest, @Body() dto: PresignedUrlDto) {
@@ -99,9 +79,12 @@ export class UsersController {
     return this.userClient.updateAddress(id, dto, req.user.sub);
   }
 
-  @Get('email-change/status')
-  emailChangeStatus(@Req() req: extendRequest) {
-    return this.userClient.emailChangeStatus(req.user.sub);
+  @Get('change-status')
+  emailChangeStatus(
+    @Req() req: extendRequest,
+    @Query('changesType') changesType: 'EMAIL' | 'MOBILE' = 'EMAIL',
+  ) {
+    return this.userClient.emailChangeStatus(req.user.sub, changesType);
   }
 
   @Patch('email-change')
@@ -109,8 +92,26 @@ export class UsersController {
     return this.userClient.emailChange(req.user.sub, req.user.email, dto);
   }
 
+  @Patch('mobile-change')
+  mobileChange(@Req() req: extendRequest, @Body() dto: ChangeMobileDto) {
+    return this.userClient.mobileChange(req.user.sub, dto);
+  }
+
   @Patch('verify-changes')
   verifyChanges(@Req() req: extendRequest, @Body() dto: VerifyChangesDto) {
     return this.userClient.verifyChanges(req.user.sub, req.user.email, dto);
+  }
+
+  @Post('send-otp')
+  sendOtp(@Req() req: extendRequest, @Body() dto: SendOtpDto) {
+    return this.userClient.sendOtp(req.user.sub, dto);
+  }
+
+  @Post('verify-otp')
+  verifyOtp(
+    @Req() req: extendRequest,
+    @Body() dto: SendOtpDto & { otp: string },
+  ) {
+    return this.userClient.verifyOtp(req.user.sub, dto);
   }
 }
