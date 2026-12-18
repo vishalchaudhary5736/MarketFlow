@@ -1,8 +1,6 @@
 import { IsEmail, IsIn, IsString, Matches, MaxLength } from 'class-validator';
-import {
-  OTP_TYPE,
-  VERIFICATION_OTP_TYPES,
-} from '../../../../auth-service/src/auth/constants.service';
+import { VERIFICATION_OTP_TYPES } from '../utils/constant';
+import { OTP_TYPE } from '../utils/enum';
 
 export class VerifyOtpDto {
   @IsIn(VERIFICATION_OTP_TYPES, {

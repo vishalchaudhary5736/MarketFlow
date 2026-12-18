@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 
 export function handleRpcError(error: any, logger: any) {
+  logger.error('HandleRpcError', error);
   const rpcError = error?.error || error;
 
   if (rpcError?.statusCode && rpcError?.response) {

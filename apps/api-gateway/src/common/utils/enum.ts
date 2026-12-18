@@ -1,0 +1,12 @@
+export enum TokenPurpose {
+  ACCESS = 'access',
+  REFRESH = 'refresh',
+  TWO_FA_SETUP = '2fa_setup',
+  TWO_FA_VERIFY = '2fa_verify',
+}
+export enum OTP_TYPE {
+  EMAIL_VERIFICATION = 'EMAIL_VERIFICATION',
+  MOBILE_VERIFICATION = 'MOBILE_VERIFICATION',
+  PHONE_LOGIN = 'PHONE_LOGIN',
+  PASSWORD_RESET = 'PASSWORD_RESET',
+}

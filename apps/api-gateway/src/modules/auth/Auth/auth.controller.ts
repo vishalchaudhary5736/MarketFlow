@@ -14,7 +14,7 @@ import { CustomerRegisterDto } from '../../../common/dto/customer-register.dto';
 import { AuthClientService } from './auth-client.service';
 import { LoginDto } from '../../../common/dto/login.dto';
 import type { Request, Response } from 'express';
-import type { extendRequest } from '../../../types';
+import type { extendRequest } from '../../../common/utils/types';
 import { LogoutDto } from '../../../common/dto/logout.dto';
 import { RolesGuard } from '../../shared/jwtGuard/roles.guard';
 import { AuthGaurd } from '../../shared/jwtGuard/auth.gaurd';

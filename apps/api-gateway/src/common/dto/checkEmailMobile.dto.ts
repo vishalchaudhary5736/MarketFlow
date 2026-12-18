@@ -8,7 +8,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
-import { UserRole } from '../../types';
+import { UserRole } from '../utils/types';
 
 type ContactFields = {
   email?: string;

@@ -7,7 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { ApiErrorResponse, ApiFieldError } from '../../types';
+import { ApiErrorResponse, ApiFieldError } from '../utils/types';
 
 /** Fallback `code` when a thrown exception did not name one. */
 const CODE_BY_STATUS: Record<number, string> = {

@@ -13,7 +13,7 @@ import { Response } from 'express';
 import { CustomerRegisterDto } from '../../../common/dto/customer-register.dto';
 import { LoginDto } from '../../../common/dto/login.dto';
 import { handleRpcError } from '../../../common/utils/rpc-error.utils';
-import { JwtPayload } from '../../../types';
+import { JwtPayload } from '../../../common/utils/types';
 import { LogoutDto } from '../../../common/dto/logout.dto';
 import { VerifyOtpDto } from '../../../common/dto/verify-otp.dto';
 import { ResendOtpDto } from '../../../common/dto/resend-otp.dto';
@@ -310,6 +310,7 @@ export class AuthClientService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
+      this.logger.warn('refreshToken', result?.data?.refreshToken);
       this.setRefreshCookie(res, result.data.refreshToken);
 
       return result;

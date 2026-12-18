@@ -14,7 +14,7 @@ import {
 import { AuthGaurd } from '../../shared/jwtGuard/auth.gaurd';
 import { RolesGuard } from '../../shared/jwtGuard/roles.guard';
 import { UserClientService } from './user-client.service';
-import type { extendRequest } from '../../../types';
+import type { extendRequest } from '../../../common/utils/types';
 import { PresignedUrlDto } from '../../../common/dto/presignedUrl.dto';
 import { UpdateProfile } from '../../../common/dto/updateProfile.dto';
 import { AddAddressDto } from '../../../common/dto/add-address.dto';

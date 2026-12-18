@@ -101,3 +101,20 @@ services:
     ports:
       - "${PAYMENT_SERVICE_PORT:-3007}:${PAYMENT_SERVICE_PORT:-3007}"
     restart: unless-stopped
+
+  catalog-service:
+    build:
+      context: .
+      args:
+        APP: catalog-service
+    env_file: .env
+    depends_on:
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+    ports:
+      - "${CATALOG_SERVICE_PORT:-3003}:${CATALOG_SERVICE_PORT:-3003}"
+    restart: unless-stopped

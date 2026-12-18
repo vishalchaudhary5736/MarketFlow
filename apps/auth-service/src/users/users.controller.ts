@@ -1,19 +1,5 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
-  Req,
-} from '@nestjs/common';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { Controller } from '@nestjs/common';
 import { UsersService } from './users.service';
-import type { extendRequest, PublicUser } from '../shared/shared.types';
-import { SkipUser } from './dto/skip-user.dto';
 import { PresignedUrlDto } from '../shared/dto/presignedUrl.dto';
 import { UpdateProfile } from './dto/updateProfile.dto';
 import { MessagePattern, Payload } from '@nestjs/microservices';

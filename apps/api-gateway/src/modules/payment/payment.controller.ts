@@ -9,7 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { PaymentClientService } from './payment-client.service';
-import type { extendRequest } from '../../types';
+import type { extendRequest } from '../../common/utils/types';
 import { AuthGaurd } from '../shared/jwtGuard/auth.gaurd';
 import { RolesGuard } from '../shared/jwtGuard/roles.guard';
 

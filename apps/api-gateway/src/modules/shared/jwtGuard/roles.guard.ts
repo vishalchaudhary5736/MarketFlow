@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
 import { IS_PUBLIC } from './dto/public.decorator';
-import { UserRole } from '../../../types';
+import { UserRole } from '../../../common/utils/types';
 import { ROLES_KEY } from './dto/roles.decorator';
 
 @Injectable()

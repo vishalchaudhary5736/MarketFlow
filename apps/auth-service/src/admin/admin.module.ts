@@ -1,13 +1,14 @@
 import { Module } from '@nestjs/common';
 import { SharedModule } from '../shared/shared.module';
-import { AdminService } from './admin.service';
-import { AdminController } from './admin.controller';
+import { AdminAuthService } from './admin.service';
+import { AdminAuthcontroller } from './admin.controller';
+import { TwoFaService } from './admin-2fa.service';
 
 @Module({
   imports: [SharedModule],
-  providers: [AdminService],
-  controllers: [AdminController],
+  providers: [AdminAuthService, TwoFaService],
+  controllers: [AdminAuthcontroller],
 })
-export class AdminModule {
+export class AdminAuthModule {
   constructor() {}
 }

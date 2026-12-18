@@ -13,8 +13,7 @@ import {
 import type { Cache } from 'cache-manager';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
-import { Prisma, UserStatus } from '../../../../generated/prisma/client';
-import { OTP_TYPE } from '../auth/constants.service';
+import { Prisma, User, UserStatus } from '../../../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueValue } from './crypto.util';
 import { S3Service } from './config/s3Config';
@@ -22,6 +21,10 @@ import { PresignedUrlDto } from './dto/presignedUrl.dto';
 import { ChangeEmailDto } from '../users/dto/chagne-email.dto';
 import { ChangeMobileDto } from '../users/dto/change-mobile.dto';
 import { SendOtpDto } from '../users/dto/send-otp.dto';
+import { RedisService } from '../redis/redis.service';
+import { OTP_TYPE, TokenPurpose } from '../common/enum';
+import { JwtService, JwtSignOptions } from '@nestjs/jwt';
+import { TempJwtPayload } from '../common/constants.type';
 
 export interface CachedSession {
   sessionId: string;
@@ -64,7 +67,77 @@ export class SharedService {
     @Inject(CACHE_MANAGER) private readonly cacheService: Cache,
     public readonly prisma: PrismaService,
     private readonly s3Service: S3Service,
+    public readonly redisService: RedisService,
+    private readonly jwtService: JwtService,
   ) {}
+  //(alias) type UserStatus = "ACTIVE" | "INACTIVE" | "BLOCKED" | "DELETED"
+
+  async handleInvalidStatus(status: UserStatus) {
+    if (status === UserStatus.BLOCKED) {
+      throw new ForbiddenException(
+        'Your account has been blocked. Please contact developer',
+      );
+    } else if (status === UserStatus.DELETED) {
+      throw new UnauthorizedException('Invalid email or password.');
+    } else if (status === UserStatus.INACTIVE) {
+      throw new ForbiddenException(
+        'Your account is inactive. Please contact support.',
+      );
+    } else {
+      return;
+    }
+  }
+
+  async signTempToken(admin: User, purpose: TokenPurpose): Promise<string> {
+    const payload: TempJwtPayload = {
+      sub: admin.id,
+      role: admin.role,
+      purpose,
+    };
+    // Signed with the default (access) secret so AuthGaurd can verify it; the
+    // `purpose` claim keeps it from being accepted as an access token.
+    return this.jwtService.signAsync(payload, {
+      expiresIn: (process.env.TEMP_TOKEN_TTL ??
+        '5m') as JwtSignOptions['expiresIn'],
+    });
+  }
+
+  async handleFailedLoginAttempts(userId: string) {
+    const key = `login:attemps:${userId}`;
+    const redis = await this.redisService.getClient();
+
+    const attempts = await redis.incr(key);
+
+    if (attempts === 1) {
+      await redis.expire(key, 120);
+    }
+
+    if (attempts >= 5) {
+      const ttl = await redis.ttl(key);
+      throw new HttpException(
+        `Too many failed login attempts. Please try again after ${ttl} seconds.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    throw new UnauthorizedException(
+      'Invalid email or password. Please try again.',
+    );
+  }
+  async checkFailedLoginLimits(userId: string) {
+    const key = `login:attemps:${userId}`;
+    const redis = await this.redisService.getClient();
+
+    const attempts = await redis.get(key);
+
+    if (attempts && Number(attempts) >= 5) {
+      const ttl = await redis.ttl(key);
+      throw new HttpException(
+        `Too many failed login attempts. Please try again after ${ttl} seconds.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
 
   async getUploadUrl(dto: PresignedUrlDto, userId: string) {
     return this.s3Service.getUploadUrl(dto, userId);

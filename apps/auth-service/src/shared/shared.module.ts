@@ -8,9 +8,11 @@ import { S3Service } from './config/s3Config';
 import { ConfigModule } from '@nestjs/config';
 import { join } from 'path';
 import { ClientsModule, Transport } from '@nestjs/microservices';
+import { RedisModule } from '../redis/redis.module';
 
 @Module({
   imports: [
+    RedisModule,
     PrismaModule,
     ConfigModule.forRoot({
       isGlobal: true,
@@ -52,6 +54,6 @@ import { ClientsModule, Transport } from '@nestjs/microservices';
     ]),
   ],
   providers: [SharedService, S3Service],
-  exports: [PrismaModule, SharedService, ClientsModule],
+  exports: [PrismaModule, SharedService, ClientsModule, RedisModule],
 })
 export class SharedModule {}
