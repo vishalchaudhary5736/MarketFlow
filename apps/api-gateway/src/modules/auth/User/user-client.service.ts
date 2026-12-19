@@ -18,41 +18,13 @@ import { ChangeEmailDto } from '../../../common/dto/change-email.dto';
 import { VerifyChangesDto } from '../../../common/dto/verify-changes.dto';
 import { ChangeMobileDto } from '../../../common/dto/change-mobile.dto';
 import { SendOtpDto } from '../../../common/dto/send-otp.dto';
+import { KAFKA_SERVICE } from '../../../common/utils/constant';
+import { AuthKafkaService } from '../../shared/authKafka/auth-kafka.service';
 
 @Injectable()
-export class UserClientService implements OnModuleInit, OnModuleDestroy {
-  private readonly userApiSubscribtion = [
-    'users.generate-presigned-url',
-    'users.update-profile',
-    'users.add-address',
-    'users.addresses-list',
-    'users.set-default-address',
-    'users.remove-address',
-    'users.me',
-    'users.update-address',
-    'users.change-email',
-    'users.verify-otp',
-    'users.change-mobile',
-    'users.chagne-email-status',
-    'users.send-otp',
-    'users.verify-changes',
-  ];
-
+export class UserClientService {
   private readonly logger = new Logger(UserClientService.name);
-  constructor(
-    @Inject('AUTH_SERVICE') private readonly userClient: ClientKafka,
-  ) {}
-
-  async onModuleInit() {
-    this.userApiSubscribtion.forEach((pattern) => {
-      this.userClient.subscribeToResponseOf(pattern);
-    });
-    await this.userClient.connect;
-  }
-
-  async onModuleDestroy() {
-    await this.userClient.close();
-  }
+  constructor(private readonly userClient: AuthKafkaService) {}
 
   async me(userId: String) {
     try {

@@ -1,17 +1,14 @@
 import {
-  Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
-  OnModuleDestroy,
-  OnModuleInit,
 } from '@nestjs/common';
-import { ClientKafka } from '@nestjs/microservices';
 import { handleRpcError } from '../../../common/utils/rpc-error.utils';
 import { firstValueFrom } from 'rxjs';
 import type { Response } from 'express';
 import { TwoFaCodeDto } from './dto/two-fa-code.dto';
 import { DisableTwoFa } from './dto/disable-2fa.dto';
+import { AuthKafkaService } from '../../shared/authKafka/auth-kafka.service';
 const REFRESH_COOKIE = 'refreshToken';
 const REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const refreshCookieOptions = () => ({
@@ -22,32 +19,10 @@ const refreshCookieOptions = () => ({
 });
 
 @Injectable()
-export class TwoFaService implements OnModuleInit, OnModuleDestroy {
-  private readonly apiSubscribtion = [
-    'admin.auth.twoFaSetup',
-    'admin.auth.logout',
-    'admin.auth.verify2Fa',
-    'admin.auth.register',
-    'admin.auth.disableTwoFa',
-    'admin.auth.twoFaConfirm',
-    'admin.twofa.generateRecoverycode',
-  ];
+export class TwoFaService {
   private readonly logger = new Logger(TwoFaService.name);
 
-  constructor(
-    @Inject('AUTH_SERVICE') private readonly twoFaClient: ClientKafka,
-  ) {}
-
-  async onModuleInit() {
-    this.apiSubscribtion.forEach((pattern) => {
-      this.twoFaClient.subscribeToResponseOf(pattern);
-    });
-    await this.twoFaClient.connect();
-  }
-
-  async onModuleDestroy() {
-    await this.twoFaClient.close();
-  }
+  constructor(private readonly twoFaClient: AuthKafkaService) {}
 
   private setRefreshCookie(res: Response, refreshToken: string) {
     res.cookie(REFRESH_COOKIE, refreshToken, {

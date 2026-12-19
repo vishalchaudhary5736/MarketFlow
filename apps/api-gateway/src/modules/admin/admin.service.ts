@@ -1,0 +1,42 @@
+import {
+  Inject,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { customerListDto } from './dto/customer-list.dto';
+import { firstValueFrom } from 'rxjs';
+import { handleRpcError } from '../../common/utils/rpc-error.utils';
+import { AuthKafkaService } from '../shared/authKafka/auth-kafka.service';
+
+@Injectable()
+export class AdminService {
+  public readonly logger = new Logger(AdminService.name);
+  constructor(private readonly adminClient: AuthKafkaService) {}
+
+  async customers(userId: string, dto: customerListDto) {
+    try {
+      this.logger.log('inside Customers ', dto);
+      const modifyData = { ...dto, userId };
+
+      const result = await firstValueFrom(
+        this.adminClient.send('admin.dashboard.customers', modifyData),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true || !result?.data) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
+}

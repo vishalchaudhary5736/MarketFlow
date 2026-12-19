@@ -11,24 +11,7 @@ import { TwoFaController } from './TwoFaSetup/admin-2fa.controller';
 import { TwoFaService } from './TwoFaSetup/admin-2fa.client';
 
 @Module({
-  imports: [
-    ClientsModule.register([
-      {
-        name: 'AUTH_SERVICE',
-        transport: Transport.KAFKA,
-        options: {
-          client: {
-            clientId: 'api-gateway-auth',
-            brokers: (process.env.KAFKA_BROKER || 'kafka:9092').split(','),
-          },
-          consumer: {
-            groupId: 'api-gateway-auth-consumer',
-          },
-        },
-      },
-    ]),
-    SharedModule,
-  ],
+  imports: [SharedModule],
   controllers: [
     AuthController,
     UsersController,

@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   HttpStatus,
   Post,
@@ -14,7 +13,7 @@ import { RolesGuard } from '../../shared/jwtGuard/roles.guard';
 import { AuthGaurd } from '../../shared/jwtGuard/auth.gaurd';
 import { AdminAuthService } from './admin-auth.client';
 import { AdminLogin } from './dto/login.dto';
-import type { Request, Response } from 'express';
+import type { Response } from 'express';
 import { Public } from '../../shared/jwtGuard/dto/public.decorator';
 import type { extendRequest } from '../../../common/utils/types';
 import { LogoutDto } from './dto/logout.dto';

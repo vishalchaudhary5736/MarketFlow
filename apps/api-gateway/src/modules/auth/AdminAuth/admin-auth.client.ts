@@ -1,12 +1,8 @@
 import {
-  Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
-  OnModuleDestroy,
-  OnModuleInit,
 } from '@nestjs/common';
-import { ClientKafka } from '@nestjs/microservices';
 import type { Response } from 'express';
 import { AdminLogin } from './dto/login.dto';
 import { firstValueFrom } from 'rxjs';
@@ -14,6 +10,7 @@ import { handleRpcError } from '../../../common/utils/rpc-error.utils';
 import { JwtPayload } from '../../../common/utils/types';
 import { LogoutDto } from './dto/logout.dto';
 import { ChangePassword } from './dto/change-password.dto';
+import { AuthKafkaService } from '../../shared/authKafka/auth-kafka.service';
 const REFRESH_COOKIE = 'refreshToken';
 const REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const refreshCookieOptions = () => ({
@@ -24,30 +21,10 @@ const refreshCookieOptions = () => ({
 });
 
 @Injectable()
-export class AdminAuthService implements OnModuleInit, OnModuleDestroy {
-  private readonly apiSubscribtion = [
-    'admin.auth.login',
-    'admin.auth.logout',
-    'admin.auth.register',
-    'admin.auth.changePassword',
-    'admin.auth.me',
-  ];
+export class AdminAuthService {
   private readonly logger = new Logger(AdminAuthService.name);
 
-  constructor(
-    @Inject('AUTH_SERVICE') private readonly authClient: ClientKafka,
-  ) {}
-
-  async onModuleInit() {
-    this.apiSubscribtion.forEach((pattern) => {
-      this.authClient.subscribeToResponseOf(pattern);
-    });
-    await this.authClient.connect();
-  }
-
-  async onModuleDestroy() {
-    await this.authClient.close();
-  }
+  constructor(private readonly authClient: AuthKafkaService) {}
 
   private setRefreshCookie(res: Response, refreshToken: string) {
     res.cookie(REFRESH_COOKIE, refreshToken, {

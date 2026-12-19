@@ -190,7 +190,10 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const isExistUser = await this.sharedService.prisma.user.findFirst({
-        where: { OR: [{ email }, { countryCode, mobileNumber }] },
+        where: {
+          role: UserRole.CUSTOMER,
+          OR: [{ email }, { countryCode, mobileNumber }],
+        },
         select: {
           email: true,
           mobileNumber: true,
@@ -260,6 +263,7 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
           countryCode,
           passwordHash,
           status: UserStatus.ACTIVE,
+          lastOnline: new Date(),
         },
         omit: { passwordHash: true },
       });

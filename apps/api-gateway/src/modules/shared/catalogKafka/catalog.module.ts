@@ -1,14 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ClientsModule, Transport } from '@nestjs/microservices';
-import { SharedModule } from '../shared/shared.module';
-import { CatalogController } from './catalog.controller';
-import { CatalogClientService } from './catalog-client.service';
+import { CatalogKafkaService } from './catalog.client';
+import { KAFKA_SERVICE } from '../../../common/utils/constant';
 
 @Module({
   imports: [
     ClientsModule.register([
       {
-        name: 'CATALOG_SERVICE',
+        name: KAFKA_SERVICE.CATALOG_SERVICE,
         transport: Transport.KAFKA,
         options: {
           client: {
@@ -21,9 +20,8 @@ import { CatalogClientService } from './catalog-client.service';
         },
       },
     ]),
-    SharedModule,
   ],
-  controllers: [CatalogController],
-  providers: [CatalogClientService],
+  providers: [CatalogKafkaService],
+  exports: [CatalogKafkaService],
 })
-export class CatalogModule {}
+export class CatalogKafkaModule {}

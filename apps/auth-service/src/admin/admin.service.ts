@@ -7,6 +7,7 @@ import { User } from '../../../../generated/prisma/client';
 import { TokenPurpose } from '../common/enum';
 import { TempJwtPayload } from '../common/constants.type';
 import { NAVIGATION_SCREENS } from '../common/constants';
+import type { CustomerListType } from './types/customers-list';
 
 @Injectable()
 export class AdminAuthService {
@@ -62,6 +63,7 @@ export class AdminAuthService {
       lastName: 'Admin',
       twoFactorEnabled: false,
       twoFactorSetupCompleted: false,
+      lastOnline: new Date(),
     };
 
     const result = await this.sharedService.prisma.user.create({
@@ -130,5 +132,52 @@ export class AdminAuthService {
         nextStep: NAVIGATION_SCREENS.TWO_FA_VERIFICATION,
       },
     };
+  }
+
+  async customers(dto: CustomerListType) {
+    this.logger.log('Customer', dto);
+    const skip = (dto.pageNo - 1) * dto.pageLimit;
+    const prisma = this.sharedService.prisma;
+    const query: any = { role: UserRole.CUSTOMER };
+    const orderBy: any = {};
+    const [customers, count, analytics] = await Promise.all([
+      prisma.user.findMany({
+        where: query,
+        orderBy: orderBy,
+        skip: skip,
+        take: dto.pageLimit,
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          avatarUrl: true,
+          email: true,
+          countryCode: true,
+          mobileNumber: true,
+          totalOrders: true,
+          totalSpent: true,
+          lastOrder: true,
+          createdAt: true,
+          status: true,
+          isOnline: true,
+        },
+      }),
+      prisma.user.count({ where: query }),
+      prisma.accountAnalytics.findFirst(),
+    ]);
+
+    this.logger.log('Customers', customers);
+    this.logger.log('count', count);
+    this.logger.log('analytics', analytics);
+
+    return this.sharedService.serializeBigInt({
+      success: true,
+      message: 'Success',
+      data: {
+        customerList: customers,
+        customerCount: count,
+        analytics: analytics,
+      },
+    });
   }
 }

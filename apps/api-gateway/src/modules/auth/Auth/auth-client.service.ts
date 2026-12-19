@@ -1,13 +1,9 @@
 import {
-  Inject,
   Injectable,
   InternalServerErrorException,
   Logger,
-  OnModuleDestroy,
-  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ClientKafka } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
 import { Response } from 'express';
 import { CustomerRegisterDto } from '../../../common/dto/customer-register.dto';
@@ -20,6 +16,7 @@ import { ResendOtpDto } from '../../../common/dto/resend-otp.dto';
 import { ForgotPasswordDto } from '../../../common/dto/forgot-password.dto';
 import { VerifyResetOtpDto } from '../../../common/dto/verify-reset-otp.dto';
 import { ResetPasswordDto } from '../../../common/dto/reset-password.dto';
+import { AuthKafkaService } from '../../shared/authKafka/auth-kafka.service';
 const REFRESH_COOKIE = 'refreshToken';
 const REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -31,40 +28,16 @@ const refreshCookieOptions = () => ({
 });
 
 @Injectable()
-export class AuthClientService implements OnModuleInit, OnModuleDestroy {
-  private readonly apiSubscribtion = [
-    'auth.register',
-    'auth.login',
-    'auth.logout',
-    'auth.resend-otp',
-    'auth.verify-reset-otp',
-    'auth.refresh',
-    'auth.reset-password',
-    'auth.forgot-password',
-    'auth.verify-otp',
-  ];
+export class AuthClientService {
   private readonly logger = new Logger(AuthClientService.name);
 
-  constructor(
-    @Inject('AUTH_SERVICE') private readonly authClient: ClientKafka,
-  ) {}
+  constructor(private readonly authClient: AuthKafkaService) {}
 
   private setRefreshCookie(res: Response, refreshToken: string) {
     res.cookie(REFRESH_COOKIE, refreshToken, {
       ...refreshCookieOptions(),
       maxAge: REFRESH_COOKIE_MAX_AGE_MS,
     });
-  }
-
-  async onModuleInit() {
-    this.apiSubscribtion.forEach((pattern) => {
-      this.authClient.subscribeToResponseOf(pattern);
-    });
-    await this.authClient.connect();
-  }
-
-  async onModuleDestroy() {
-    await this.authClient.close();
   }
 
   async register(data: CustomerRegisterDto) {

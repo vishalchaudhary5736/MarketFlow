@@ -5,6 +5,7 @@ import { AdminAuthService } from './admin.service';
 import { LoginDto } from './dto/login.dto';
 import { TwoFaService } from './admin-2fa.service';
 import { TwoFaCodeDto } from './dto/two-fa-code';
+import type { CustomerListType } from './types/customers-list';
 
 @Controller()
 export class AdminAuthcontroller {
@@ -67,5 +68,13 @@ export class AdminAuthcontroller {
     @Payload() dto: { oldPassword: string; password: string; userId: string },
   ) {
     return this.twoFaService.changePassword(dto);
+  }
+
+  @MessagePattern('admin.dashboard.customers')
+  customers(
+    @Payload()
+    dto: CustomerListType,
+  ) {
+    return this.adminAuthService.customers(dto);
   }
 }

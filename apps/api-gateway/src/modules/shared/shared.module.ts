@@ -3,6 +3,9 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule, JwtSignOptions } from '@nestjs/jwt';
 import { AuthGaurd } from './jwtGuard/auth.gaurd';
 import { RolesGuard } from './jwtGuard/roles.guard';
+import { AuthKafkaModule } from './authKafka/auth-kafka.module';
+import { CatalogKafkaModule } from './catalogKafka/catalog.module';
+import { PaymentKafkaModule } from './paymentKafka/payment.module';
 
 @Module({
   imports: [
@@ -23,8 +26,18 @@ import { RolesGuard } from './jwtGuard/roles.guard';
         },
       }),
     }),
+    AuthKafkaModule,
+    CatalogKafkaModule,
+    PaymentKafkaModule,
   ],
   providers: [AuthGaurd, RolesGuard],
-  exports: [AuthGaurd, RolesGuard, JwtModule],
+  exports: [
+    AuthGaurd,
+    RolesGuard,
+    JwtModule,
+    AuthKafkaModule,
+    CatalogKafkaModule,
+    PaymentKafkaModule,
+  ],
 })
 export class SharedModule {}

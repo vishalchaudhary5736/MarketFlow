@@ -9,32 +9,13 @@ import {
 import { ClientKafka } from '@nestjs/microservices';
 import { firstValueFrom } from 'rxjs';
 import { handleRpcError } from '../../common/utils/rpc-error.utils';
+import { PaymentKafkaService } from '../shared/paymentKafka/payment.client';
 
 @Injectable()
-export class PaymentClientService implements OnModuleInit, OnModuleDestroy {
-  private readonly paymentApiSubscribtion = [
-    'payment.setup-intent',
-    'payment.add-payment-method',
-    'payment.payment-method-list',
-    'payment.remove-payment-method',
-    'payment.set-default-payment',
-  ];
+export class PaymentClientService {
   private readonly logger = new Logger(PaymentClientService.name);
 
-  constructor(
-    @Inject('PAYMENT_SERVICE') private readonly paymentClient: ClientKafka,
-  ) {}
-
-  async onModuleInit() {
-    this.paymentApiSubscribtion.forEach((pattern) => {
-      this.paymentClient.subscribeToResponseOf(pattern);
-    });
-    await this.paymentClient.connect();
-  }
-
-  async onModuleDestroy() {
-    await this.paymentClient.close();
-  }
+  constructor(private readonly paymentClient: PaymentKafkaService) {}
 
   async setupIntent(dto: { paymentMethodType: string }, userId: String) {
     try {

@@ -60,6 +60,8 @@ model User {
   isSubAdmin              Boolean        @default(false) @map("is_subadmin")
   twoFactorEnabled        Boolean        @default(false) @map("two_factor_enabled")
   twoFactorSecret         String?        @map("two_factor_secret")
+  isOnline                Boolean        @default(false) @map("is_online")
+  lastOnline              DateTime?      @map("last_online")
   twoFactorSetupCompleted Boolean        @default(false) @map("two_factor_setup_completed")
   recoveryCodes           RecoveryCode[]
   // ORDER FIELDS
@@ -154,7 +156,7 @@ model UserAddress {
   state        String
   country      String
   addressLine1 String?                                @map("address_line_1")
-  addressLine2 String                                 @map("address_line_2")
+  addressLine2 String?                                @map("address_line_2")
   landmark     String?
   addressType  ADDRESS_TYPE                           @default(HOME) @map("address_type")
   longitude    Float                                  @db.DoublePrecision
@@ -171,4 +173,12 @@ model UserAddress {
   @@index([userId, status, addressType])
   @@index([location], type: Gist)
   @@map("user_addresses")
+}
+
+model AccountAnalytics {
+  id                  String @id @default(uuid()) @db.Uuid
+  totalCustomer       BigInt @map("total_customer")
+  activeCustomer      BigInt @map("active_customer")
+  deactivatedCustomer BigInt @map("deactivated_customer")
+  blockedCustomer     BigInt @map("blocked_customer")
 }

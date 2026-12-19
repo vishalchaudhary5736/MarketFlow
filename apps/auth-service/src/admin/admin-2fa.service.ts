@@ -604,4 +604,6 @@ export class TwoFaService {
     await redis.set(key, '1', 'EX', CHANGE_PASSWORD_COOLDOWN);
     return { success: true, message: 'Password changed successfully.' };
   }
+
+ 
 }

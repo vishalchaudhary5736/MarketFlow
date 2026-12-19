@@ -1,4 +1,5 @@
 import {
+  IsDateString,
   IsEmail,
   IsOptional,
   IsString,
@@ -40,4 +41,7 @@ export class CreateUserDto {
   @IsUrl()
   @MaxLength(2048)
   avatarUrl?: string;
+
+  @IsDateString()
+  lastOnline?: Date;
 }
