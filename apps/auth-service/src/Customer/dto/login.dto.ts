@@ -62,7 +62,18 @@ export class LoginDto {
   @IsNotEmpty()
   remember: boolean;
 
-  @IsString()
   @IsOptional()
-  userAgent: string;
+  @IsString()
+  @MaxLength(1024)
+  userAgent: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  platform: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  language: string | null;
 }

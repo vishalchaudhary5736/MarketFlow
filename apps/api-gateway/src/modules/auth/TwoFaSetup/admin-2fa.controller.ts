@@ -42,9 +42,9 @@ export class TwoFaController {
   async setupConfirm(
     @Req() req: extendTwoFaRequest,
     @Body() dto: TwoFaCodeDto,
-    @Headers('user-agent') userAgent?: string,
+    @Headers() headerData: any,
   ) {
-    return this.twoFaClient.setupConfirm(req.user.sub, dto, userAgent);
+    return this.twoFaClient.setupConfirm(req.user.sub, dto, headerData);
   }
 
   @Post('disable-2fa')

@@ -30,6 +30,7 @@ import {
   generateRecoveryCode,
 } from '../shared/crypto.util';
 import { toDataURL } from 'qrcode';
+import { TokenPurpose } from '../common/enum';
 
 @Injectable()
 export class TwoFaService {
@@ -130,12 +131,14 @@ export class TwoFaService {
   private async issueTokens(
     user: { email: string; id: string; role: UserRole },
     sessionId: string,
+    purpose?: string,
   ) {
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
       role: user.role,
       sessionId,
+      purpose: purpose ?? TokenPurpose.ACCESS,
     };
 
     const [accessToken, refreshToken] = await Promise.all([
@@ -164,17 +167,21 @@ export class TwoFaService {
 
   private async startSession(
     user: { id: string; email: string; role: UserRole },
-    userAgent: string | undefined,
+    userAgent: string | null,
+    platform: string | null,
+    language: string | null,
+    purpose: string | TokenPurpose,
   ): Promise<AuthTokens> {
     const sessionId = randomBytes(16).toString('base64url');
-    const tokens = await this.issueTokens(user, sessionId);
+    const tokens = await this.issueTokens(user, sessionId, purpose);
 
     await this.sharedService.cacheSession({
       sessionId,
       userId: user.id,
       token: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
       userAgent: userAgent ?? null,
+      platform: platform,
+      language: language,
     });
 
     return tokens;
@@ -250,7 +257,9 @@ export class TwoFaService {
   async twoFaSetupConfirm(dto: {
     userId: string;
     code: string;
-    userAgent?: string;
+    userAgent: string | null;
+    platform: string | null;
+    language: string | null;
   }) {
     const admin = await this.sharedService.prisma.user.findUnique({
       where: { id: dto.userId },
@@ -346,7 +355,13 @@ export class TwoFaService {
     await redis.del(key);
 
     // STEP 8: Create admin login session
-    const token = await this.startSession(adminData, dto.userAgent);
+    const token = await this.startSession(
+      adminData,
+      dto.userAgent,
+      dto.platform,
+      dto.language,
+      TokenPurpose.ACCESS,
+    );
 
     // STEP 9: Return tokens and recovery codes
     return this.sharedService.serializeBigInt({
@@ -395,7 +410,7 @@ export class TwoFaService {
 
     const isValidPassword = await this.sharedService.comparePassword(
       dto.password,
-      adminDetail.passwordHash,
+      adminDetail.passwordHash!,
     );
 
     if (!isValidPassword) {
@@ -424,7 +439,13 @@ export class TwoFaService {
     };
   }
 
-  async verifyTwoFa(dto: { userId: string; code: string }) {
+  async verifyTwoFa(dto: {
+    userId: string;
+    code: string;
+    userAgent: string | null;
+    platform: string | null;
+    language: string | null;
+  }) {
     const adminDetail = await this.sharedService.prisma.user.findUnique({
       where: { id: dto.userId },
       omit: { passwordHash: true },
@@ -453,7 +474,13 @@ export class TwoFaService {
       throw new BadRequestException('Invalid authenticator code.');
     }
 
-    const token = await this.startSession(adminDetail, '');
+    const token = await this.startSession(
+      adminDetail,
+      dto.userAgent,
+      dto.platform,
+      dto.language,
+      TokenPurpose.ACCESS,
+    );
 
     return this.sharedService.serializeBigInt({
       success: true,
@@ -523,7 +550,7 @@ export class TwoFaService {
 
     const isValidPassword = await this.sharedService.comparePassword(
       password,
-      admin.passwordHash,
+      admin.passwordHash!,
     );
 
     if (!isValidPassword) {
@@ -586,7 +613,7 @@ export class TwoFaService {
 
     const isValidPassword = await this.sharedService.comparePassword(
       dto.oldPassword,
-      admin.passwordHash,
+      admin.passwordHash!,
     );
 
     if (!isValidPassword) {
@@ -604,6 +631,4 @@ export class TwoFaService {
     await redis.set(key, '1', 'EX', CHANGE_PASSWORD_COOLDOWN);
     return { success: true, message: 'Password changed successfully.' };
   }
-
- 
 }

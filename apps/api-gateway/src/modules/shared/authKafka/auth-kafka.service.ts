@@ -18,6 +18,7 @@ export class AuthKafkaService implements OnModuleInit, OnModuleDestroy {
     'admin.auth.login',
     'admin.auth.changePassword',
     'admin.auth.me',
+    'auth.google',
     'auth.register',
     'auth.login',
     'auth.logout',
@@ -42,6 +43,7 @@ export class AuthKafkaService implements OnModuleInit, OnModuleDestroy {
     'users.send-otp',
     'users.verify-changes',
     'admin.dashboard.customers',
+    'admin.dashboard.update-status',
   ];
 
   async onModuleInit() {

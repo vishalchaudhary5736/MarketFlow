@@ -1,13 +1,24 @@
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { SharedService } from '../shared/shared.service';
 import { LogoutDto } from './dto/logout.dto';
 import { LoginDto } from './dto/login.dto';
-import { UserRole, UserStatus } from '../../../../generated/prisma/enums';
+import {
+  SESSION_STATUS,
+  UserRole,
+  UserStatus,
+} from '../../../../generated/prisma/enums';
 import { User } from '../../../../generated/prisma/client';
 import { TokenPurpose } from '../common/enum';
 import { TempJwtPayload } from '../common/constants.type';
 import { NAVIGATION_SCREENS } from '../common/constants';
 import type { CustomerListType } from './types/customers-list';
+import { DeactivateAccountDto } from './dto/account-status-update.dto';
 
 @Injectable()
 export class AdminAuthService {
@@ -17,7 +28,11 @@ export class AdminAuthService {
   async logout(dto: LogoutDto) {
     console.log('DAta==============', dto);
     if (dto.allDevices) {
-      await this.sharedService.deleteAllUserSessions(dto.user.sub);
+      void this.sharedService
+        .deleteAllUserSessions(dto.user.sub)
+        .catch((error) => {
+          this.logger.error('Failed to revoke user sessions:', error);
+        });
     } else if (dto.user.sessionId) {
       await this.sharedService.deleteSession(dto.user.sessionId, dto.user.sub);
     }
@@ -98,7 +113,7 @@ export class AdminAuthService {
     await this.sharedService.checkFailedLoginLimits(admin.id);
     const isValidPassword = await this.sharedService.comparePassword(
       dto.password,
-      admin.passwordHash,
+      admin.passwordHash!,
     );
 
     if (!isValidPassword) {
@@ -138,12 +153,39 @@ export class AdminAuthService {
     this.logger.log('Customer', dto);
     const skip = (dto.pageNo - 1) * dto.pageLimit;
     const prisma = this.sharedService.prisma;
-    const query: any = { role: UserRole.CUSTOMER };
-    const orderBy: any = {};
+    let query: any = { role: UserRole.CUSTOMER };
+    if (dto?.search && dto?.search?.length > 0) {
+      query.OR = [
+        { firstName: { contains: dto.search, mode: 'insensitive' } },
+        {
+          lastName: {
+            contains: dto.search,
+            mode: 'insensitive',
+          },
+        },
+        {
+          email: {
+            contains: dto.search,
+            mode: 'insensitive',
+          },
+        },
+        {
+          mobileNumber: {
+            contains: dto.search,
+          },
+        },
+      ];
+    }
+    let filter: any = {};
+    if (dto.filters && Object.values(dto.filters).length > 0) {
+      filter = await this.sharedService.cleanObjectEntries(dto.filters);
+      query = { ...query, ...filter };
+    }
+    this.logger.log('query:', query);
     const [customers, count, analytics] = await Promise.all([
       prisma.user.findMany({
         where: query,
-        orderBy: orderBy,
+        orderBy: { createdAt: 'desc' },
         skip: skip,
         take: dto.pageLimit,
         select: {
@@ -179,5 +221,76 @@ export class AdminAuthService {
         analytics: analytics,
       },
     });
+  }
+
+  async updateAccountStatus(dto: DeactivateAccountDto) {
+    const { status, userId } = dto;
+    const prisma = this.sharedService.prisma;
+
+    let message: any;
+    const accountAnalysisData: any = {};
+
+    switch (status) {
+      case UserStatus.ACTIVE:
+        message = 'Account has been activated successfully.';
+        accountAnalysisData.activeCustomer = { increment: 1 };
+        accountAnalysisData.blockedCustomer = { decrement: 1 };
+        break;
+      case UserStatus.BLOCKED:
+        message = 'Account has been blocked successfully.';
+        accountAnalysisData.blockedCustomer = { increment: 1 };
+        accountAnalysisData.activeCustomer = { decrement: 1 };
+        break;
+      case UserStatus.DELETED:
+        message = 'Account has been deleted successfully.';
+        accountAnalysisData.deactivatedCustomer = { increment: 1 };
+        accountAnalysisData.activeCustomer = { decrement: 1 };
+        break;
+      case UserStatus.INACTIVE:
+        message = 'Account has been deactivated successfully.';
+        break;
+      default:
+        throw new BadRequestException('Invalid status!');
+    }
+
+    const { count } = await prisma.user.updateMany({
+      where: { id: userId },
+      data: { status },
+    });
+
+    void prisma.accountAnalytics
+      .updateMany({
+        where: {},
+        data: accountAnalysisData,
+      })
+      .catch((error) => {
+        this.logger.error('Background Task Error:', error);
+      });
+
+    if (status === UserStatus.BLOCKED || status === UserStatus.DELETED) {
+      void prisma.userSessions
+        .updateMany({
+          where: { userId: userId },
+          data: { status: SESSION_STATUS.INACTIVE, inactiveAt: new Date() },
+        })
+        .catch((error) => {
+          this.logger.error('Background Task Error:', error);
+        });
+    }
+
+    if (!count) {
+      throw new NotFoundException('Account not found.');
+    }
+
+    if (status !== UserStatus.ACTIVE) {
+      void this.sharedService.deleteAllUserSessions(userId).catch((error) => {
+        this.logger.error('Failed to revoke user sessions:', error);
+      });
+    }
+
+    return {
+      success: true,
+      message: message,
+    };
   }
 }

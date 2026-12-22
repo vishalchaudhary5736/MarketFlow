@@ -34,4 +34,8 @@ export class RedisService implements OnApplicationShutdown {
   async onApplicationShutdown() {
     await this.redis.quit();
   }
+
+  getClient() {
+    return this.redis;
+  }
 }

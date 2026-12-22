@@ -15,6 +15,7 @@ import {
 } from '@nestjs/common';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import {
+  AccountType,
   User,
   UserRole,
   UserStatus,
@@ -39,21 +40,16 @@ import { LoginDto } from './dto/login.dto';
 import { CustomerRegisterDto } from './dto/customer-register.dto';
 import { ClientKafka } from '@nestjs/microservices';
 import { OTP_TYPE, TokenPurpose } from '../common/enum';
-import { TempJwtPayload } from '../common/constants.type';
-import { NAVIGATION_SCREENS } from '../common/constants';
+import { ENVIRONMENT_VARIABLE, NAVIGATION_SCREENS } from '../common/constants';
+import { GoogleDto } from './dto/google.dto';
+import { GoogleAuthService } from '../shared/google-auth.service';
 
-// Five wrong passwords lock the account for fifteen minutes. The counter and
-// the deadline live on the user row (`failedLoginAttempts`, `lockedUntil`) so a
-// lockout survives a cache flush or a service restart.
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCK_DURATION_MS = 15 * 60 * 1000;
 const RECOVERY_CODE_COUNT = 10;
 
-// The refresh token lives in an httpOnly cookie scoped to /auth, so only the
-// refresh (and future logout) calls ever carry it. Setting and clearing must
-// use the same options, or the browser keeps the old cookie.
 const REFRESH_COOKIE = 'refreshToken';
-const REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // matches the JWT's 7d
+const REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const refreshCookieOptions = () => ({
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
@@ -64,14 +60,15 @@ const refreshCookieOptions = () => ({
 @Injectable()
 export class CustomerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CustomerService.name);
-  private readonly accessSecret = process.env.JWT_ACCESS_SECRET;
-  private readonly refreshSecret = process.env.JWT_REFRESH_SECRET;
+  private readonly accessSecret = ENVIRONMENT_VARIABLE.JWT_ACCESS_SECRET;
+  private readonly refreshSecret = ENVIRONMENT_VARIABLE.JWT_REFRESH_SECRET;
   private readonly BY_PASS_EMAIL_VERIFICATION =
     (process.env.BY_PASS_EMAIL_VERIFICATION ?? 'true') === 'true';
 
   constructor(
     private readonly sharedService: SharedService,
     private readonly jwt: JwtService,
+    private readonly googleService: GoogleAuthService,
     @Inject('AUTH_KAFKA_PRODUCER') private readonly authClient: ClientKafka,
   ) {}
 
@@ -91,7 +88,11 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
   async logout(dto: LogoutDto) {
     console.log('DAta==============', dto);
     if (dto.allDevices) {
-      await this.sharedService.deleteAllUserSessions(dto.user.sub);
+      void this.sharedService
+        .deleteAllUserSessions(dto.user.sub)
+        .catch((error) => {
+          this.logger.error('Failed to revoke user sessions:', error);
+        });
     } else if (dto.user.sessionId) {
       await this.sharedService.deleteSession(dto.user.sessionId, dto.user.sub);
     }
@@ -279,6 +280,18 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
       this.logger.debug(`OTP for ${user.email}: ${otp}`);
     }
 
+    void this.sharedService.prisma.accountAnalytics
+      .updateMany({
+        where: {},
+        data: {
+          activeCustomer: { increment: 1 },
+          totalCustomer: { increment: 1 },
+        },
+      })
+      .catch((error) => {
+        this.logger.error('Failed to increment active customer count', error);
+      });
+
     const kafkaData = {
       userId: user.id,
       email: user.email,
@@ -401,7 +414,14 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async verifyOtp({ otpType, email, otp, userAgent }: VerifyOtpDto) {
+  async verifyOtp({
+    otpType,
+    email,
+    otp,
+    userAgent,
+    platform,
+    language,
+  }: VerifyOtpDto) {
     email = email.trim().toLowerCase();
     otp = otp.trim();
 
@@ -441,6 +461,9 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
     const { accessToken, refreshToken } = await this.startSession(
       user,
       userAgent,
+      platform,
+      language,
+      TokenPurpose.ACCESS,
     );
 
     return this.verificationSucceeded(
@@ -526,7 +549,7 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
 
     const reusesCurrentPassword = await this.sharedService.comparePassword(
       newPassword,
-      account.passwordHash,
+      account.passwordHash!,
     );
 
     if (reusesCurrentPassword) {
@@ -551,10 +574,11 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    await Promise.all([
-      this.sharedService.deleteOtp(OTP_TYPE.PASSWORD_RESET, account.id),
-      this.sharedService.deleteAllUserSessions(account.id),
-    ]);
+    await this.sharedService.deleteOtp(OTP_TYPE.PASSWORD_RESET, account.id);
+
+    void this.sharedService.deleteAllUserSessions(account.id).catch((error) => {
+      this.logger.error('Failed to revoke user sessions:', error);
+    });
 
     this.logger.log(`Password reset for ${account.email}`);
 
@@ -567,7 +591,11 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
 
   private async findCustomerForPasswordReset(email: string): Promise<User> {
     const account = await this.sharedService.prisma.user.findFirst({
-      where: { email: email.trim().toLowerCase(), role: UserRole.CUSTOMER },
+      where: {
+        email: email.trim().toLowerCase(),
+        role: UserRole.CUSTOMER,
+        accountType: AccountType.NORMAL,
+      },
     });
 
     if (!account) {
@@ -583,12 +611,175 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
     return account;
   }
 
+  async google(dto: GoogleDto) {
+    const result = await this.googleService.verifyGoogleToken(dto.idToken);
+    const prisma = this.sharedService.prisma;
+    const isAccountExist = await prisma.user.findUnique({
+      where: {
+        email_role_accountType: {
+          email: result.email,
+          role: UserRole.CUSTOMER,
+          accountType: AccountType.GOOGLE,
+        },
+      },
+    });
+
+    if (isAccountExist) {
+      if (isAccountExist.status !== UserStatus.ACTIVE) {
+        switch (isAccountExist.status) {
+          case UserStatus.BLOCKED:
+            throw new BadRequestException(
+              'Your account has been blocked. Please contact customer support for assistance.',
+            );
+            break;
+          case UserStatus.DELETED:
+            return await this.googleInitialAccountSetup(dto, result);
+            break;
+        }
+      }
+
+      const tokens = await this.startSession(
+        isAccountExist,
+        dto.userAgent,
+        dto.platform,
+        dto.language,
+        TokenPurpose.ACCESS,
+      );
+
+      this.logger.log(`Signed in ${isAccountExist.email}`);
+
+      return this.sharedService.serializeBigInt({
+        success: true,
+        data: {
+          message: 'Signed in successfully.',
+          userDetail: isAccountExist,
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          nextStep: 'Home',
+        },
+      });
+    } else {
+      return await this.googleInitialAccountSetup(dto, result);
+    }
+  }
+
+  async googleInitialAccountSetup(
+    dto: GoogleDto,
+    result: {
+      googleId: string | null;
+      email: string | null;
+      isEmailVerified: boolean | null;
+      avatarUrl: string | null;
+      firstName: string | null;
+      lastname?: string | null;
+    },
+  ) {
+    if (!result?.email) throw new BadRequestException('Invalid Account.');
+    const prisma = this.sharedService.prisma;
+    const modifyAccount: any = {
+      googleId: result.googleId,
+      email: result.email,
+      isEmailVerified: result.isEmailVerified,
+      emailVerifiedAt: new Date(),
+      avatarUrl: result.avatarUrl,
+      firstName: result.firstName,
+      lastName: result.lastname,
+      role: UserRole.CUSTOMER,
+      status: UserStatus.ACTIVE,
+      accountType: AccountType.GOOGLE,
+      agreeTerms: true,
+    };
+
+    const createAccount = await prisma.user.create({ data: modifyAccount });
+
+    const kafkaData = {
+      userId: createAccount.id,
+      email: createAccount.email,
+      name: createAccount?.lastName
+        ? `${createAccount?.firstName} ${createAccount?.lastName}`
+        : `${createAccount?.firstName}`,
+    };
+
+    this.authClient.emit('stripe.create-customer', kafkaData);
+
+    void this.sharedService.prisma.accountAnalytics
+      .updateMany({
+        where: {},
+        data: {
+          activeCustomer: { increment: 1 },
+          totalCustomer: { increment: 1 },
+        },
+      })
+      .catch((error) => {
+        this.logger.error('Failed to increment active customer count', error);
+      });
+
+    if (!this.BY_PASS_EMAIL_VERIFICATION) {
+      const otp = await this.sharedService.generateOtp(
+        OTP_TYPE.EMAIL_VERIFICATION,
+        createAccount.id,
+      );
+      this.logger.debug(`OTP for ${createAccount.email}: ${otp}`);
+    }
+
+    if (!createAccount.isEmailVerified) {
+      return {
+        success: true,
+        message:
+          'Account created successfully. Verification code sent to your email.',
+        data: {
+          email: createAccount.email,
+          nextStep: NAVIGATION_SCREENS.OTP_SCREEN_FOR_VERIFY_EMAIL,
+          expiresInSeconds: 300,
+          resendAvailableInSeconds: 60,
+        },
+      };
+    } else {
+      const [tokens, publicUser] = await Promise.all([
+        this.startSession(
+          createAccount,
+          dto.userAgent,
+          dto.platform,
+          dto.language,
+          TokenPurpose.ACCESS,
+        ),
+        this.sharedService.prisma.user.update({
+          where: { id: createAccount.id },
+          data: {
+            failedLoginAttempts: 0,
+            lockedUntil: null,
+            lastLoginAt: new Date(),
+          },
+          omit: {
+            passwordHash: true,
+            failedLoginAttempts: true,
+            lockedUntil: true,
+            deletedAt: true,
+          },
+        }),
+      ]);
+
+      return this.sharedService.serializeBigInt({
+        success: true,
+        data: {
+          message: 'Signed in successfully.',
+          userDetail: publicUser,
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken,
+          nextStep: 'Home',
+        },
+      });
+    }
+  }
+
   async login({
     email,
     countryCode,
     mobileNumber,
     password,
     userAgent,
+    platform,
+    language,
   }: LoginDto) {
     // The DTO guarantees email, or countryCode + mobileNumber together.
     const byEmail = !!email;
@@ -599,6 +790,7 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
               email: email.trim().toLowerCase(),
               role: UserRole.CUSTOMER,
             },
+            accountType: AccountType.NORMAL,
           },
         })
       : countryCode && mobileNumber
@@ -621,14 +813,14 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
 
     const passwordMatches = await this.sharedService.comparePassword(
       password,
-      user.passwordHash,
+      user.passwordHash!,
     );
 
     if (!passwordMatches) {
       await this.sharedService.handleFailedLoginAttempts(user.id);
     }
 
-    await this.sharedService.redisService.del(`customer-login-${user.id}`);
+    // await this.sharedService.redisService.del(`customer-login-${user.id}`);
 
     if (!this.BY_PASS_EMAIL_VERIFICATION && !user.isEmailVerified) {
       await this.sendEmailVerificationOtp(user.id, user.email);
@@ -658,7 +850,13 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
     }
 
     const [tokens, publicUser] = await Promise.all([
-      this.startSession(user, userAgent),
+      this.startSession(
+        user,
+        userAgent,
+        platform,
+        language,
+        TokenPurpose.ACCESS,
+      ),
       this.sharedService.prisma.user.update({
         where: { id: user.id },
         data: {
@@ -770,8 +968,6 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      // Tokens issued before sessionId was added to the payload cannot be
-      // matched to a session.
       if (!payload.sessionId) {
         throw this.refreshRejected(
           'REFRESH_TOKEN_INVALID',
@@ -779,26 +975,15 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const session = await this.sharedService.getSession(payload.sessionId);
+      let session = await this.sharedService.getSession(
+        payload.sessionId,
+        payload.sub,
+      );
 
-      if (!session || session.userId !== payload.sub) {
+      if (!session || session?.userId !== payload.sub) {
         throw this.refreshRejected(
           'SESSION_EXPIRED',
           'Your session has ended. Please sign in again.',
-        );
-      }
-
-      if (!this.sharedService.refreshTokenMatches(session, refreshToken)) {
-        await this.sharedService.deleteSession(
-          session.sessionId,
-          session.userId,
-        );
-        this.logger.warn(
-          `Refresh token reuse on session ${session.sessionId}; session revoked`,
-        );
-        throw this.refreshRejected(
-          'REFRESH_TOKEN_REUSED',
-          'For your security this session was ended. Please sign in again.',
         );
       }
 
@@ -820,15 +1005,22 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
 
       this.sharedService.assertAccountIsUsable(user.status);
 
-      // Same session, new pair: overwriting the session stores the new
-      // refresh-token hash, which is what retires the old token.
-      const tokens = await this.issueTokens(user, session.sessionId);
+      const tokens = await this.issueTokens(
+        user,
+        session.sessionId,
+        TokenPurpose.ACCESS,
+      );
+      const sessionData =
+        await this.sharedService.prisma.userSessions.findUnique({
+          where: { sessionId: session.sessionId },
+        });
       await this.sharedService.cacheSession({
         sessionId: session.sessionId,
         userId: user.id,
         token: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
         userAgent: userAgent ?? session.userAgent,
+        platform: sessionData?.platform,
+        language: sessionData?.language,
       });
 
       return {
@@ -854,18 +1046,22 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
 
   private async startSession(
     user: { id: string; email: string; role: UserRole },
-    userAgent: string | undefined,
+    userAgent: string | null,
+    platform: string | null,
+    language: string | null,
+    purpose: string | TokenPurpose,
   ): Promise<AuthTokens> {
     const sessionId = randomBytes(16).toString('base64url');
 
-    const tokens = await this.issueTokens(user, sessionId);
+    const tokens = await this.issueTokens(user, sessionId, purpose);
 
     await this.sharedService.cacheSession({
       sessionId,
       userId: user.id,
       token: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      userAgent: userAgent ?? null,
+      userAgent: userAgent,
+      platform: platform,
+      language: language,
     });
 
     return tokens;
@@ -965,18 +1161,20 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
   private async issueTokens(
     user: { email: string; id: string; role: UserRole },
     sessionId: string,
+    purpose?: string | TokenPurpose,
   ): Promise<AuthTokens> {
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
       role: user.role,
+      purpose: purpose ?? TokenPurpose.ACCESS,
       sessionId,
     };
 
     const [accessToken, refreshToken] = await Promise.all([
       this.jwt.signAsync(payload, {
         secret: this.accessSecret,
-        expiresIn: '15m',
+        expiresIn: ENVIRONMENT_VARIABLE.JWT_ACCESS_TTL || '15M',
       }),
       this.jwt.signAsync(
         {

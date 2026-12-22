@@ -6,6 +6,7 @@ import { RolesGuard } from './jwtGuard/roles.guard';
 import { AuthKafkaModule } from './authKafka/auth-kafka.module';
 import { CatalogKafkaModule } from './catalogKafka/catalog.module';
 import { PaymentKafkaModule } from './paymentKafka/payment.module';
+import { RedisModule } from './redis/redis.module';
 
 @Module({
   imports: [
@@ -20,12 +21,13 @@ import { PaymentKafkaModule } from './paymentKafka/payment.module';
         secret: config.get<string>('JWT_ACCESS_SECRET'),
         signOptions: {
           expiresIn: config.get<JwtSignOptions['expiresIn']>(
-            'JWT_ACCESS_TTL',
+            'CUSTOMER_JWT_EXPIRY',
             '15m',
           ),
         },
       }),
     }),
+    RedisModule,
     AuthKafkaModule,
     CatalogKafkaModule,
     PaymentKafkaModule,
@@ -38,6 +40,7 @@ import { PaymentKafkaModule } from './paymentKafka/payment.module';
     AuthKafkaModule,
     CatalogKafkaModule,
     PaymentKafkaModule,
+    RedisModule,
   ],
 })
 export class SharedModule {}

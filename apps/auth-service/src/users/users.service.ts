@@ -456,7 +456,7 @@ export class UsersService {
     if (!userData) throw new NotFoundException('Invalid userId.');
 
     const [isValidPassword, isEmailExist] = await Promise.all([
-      this.sharedService.comparePassword(data.password, userData.passwordHash),
+      this.sharedService.comparePassword(data.password, userData.passwordHash!),
       this.sharedService.prisma.user.findFirst({
         where: {
           email: data.newEmail,

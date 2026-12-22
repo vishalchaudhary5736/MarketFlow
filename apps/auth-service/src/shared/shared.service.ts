@@ -13,7 +13,12 @@ import {
 import type { Cache } from 'cache-manager';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
-import { Prisma, User, UserStatus } from '../../../../generated/prisma/client';
+import {
+  Prisma,
+  SESSION_STATUS,
+  User,
+  UserStatus,
+} from '../../../../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { generateUniqueValue } from './crypto.util';
 import { S3Service } from './config/s3Config';
@@ -25,13 +30,15 @@ import { RedisService } from '../redis/redis.service';
 import { OTP_TYPE, TokenPurpose } from '../common/enum';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { TempJwtPayload } from '../common/constants.type';
+import { REDIS_KEYS } from '../common/constants';
 
 export interface CachedSession {
   sessionId: string;
   userId: string;
   tokenHash: string;
-  refreshTokenHash?: string;
-  userAgent: string | null;
+  language: string | null;
+  platform: string | null | undefined;
+  userAgent: string | null | undefined;
   createdAt: string;
 }
 type ChangeEmailStatus = {
@@ -71,6 +78,14 @@ export class SharedService {
     private readonly jwtService: JwtService,
   ) {}
   //(alias) type UserStatus = "ACTIVE" | "INACTIVE" | "BLOCKED" | "DELETED"
+
+  async cleanObjectEntries(item) {
+    return Object.fromEntries(
+      Object.entries(item).filter(
+        ([key, value]) => value !== undefined && value !== null && value !== '',
+      ),
+    );
+  }
 
   async handleInvalidStatus(status: UserStatus) {
     if (status === UserStatus.BLOCKED) {
@@ -171,50 +186,56 @@ export class SharedService {
     sessionId,
     userId,
     token,
-    refreshToken,
     userAgent,
+    platform,
+    language,
   }: {
-    userAgent?: string | null;
     sessionId: string;
     userId: string;
     token: string;
-    refreshToken?: string;
+    userAgent: string | null | undefined;
+    platform: string | null | undefined;
+    language: string | null | undefined;
   }) {
     // Only hashes are kept, so a Redis dump cannot be replayed as tokens.
     const session: CachedSession = {
       sessionId,
       userId,
       tokenHash: this.hashToken(token),
-      ...(refreshToken
-        ? { refreshTokenHash: this.hashToken(refreshToken) }
-        : {}),
-      userAgent: userAgent ?? null,
+      userAgent: userAgent,
+      platform: platform,
+      language: language?.split(',')[0]?.split(';')[0] || 'en',
       createdAt: new Date().toISOString(),
     };
 
-    await this.cacheService.set(
-      this.sessionKey(sessionId),
-      session,
-      this.sessionTTL,
-    );
-
-    const sessionIds = await this.getUserSessionIds(userId);
-
-    if (!sessionIds.includes(sessionId)) {
-      await this.cacheService.set(
-        this.userSessionsKey(userId),
-        [...sessionIds, sessionId],
-        this.sessionTTL,
-      );
-    }
+    const key = REDIS_KEYS.AUTH_SESSION + userId;
+    const redis = this.redisService.getClient();
+    await redis.hset(key, sessionId, JSON.stringify(session));
+    const activeSession = {
+      sessionId: sessionId,
+      userId: userId,
+      userAgent: userAgent,
+      platform: platform,
+      language: language,
+      status: SESSION_STATUS.ACTIVE,
+      createdAt: new Date(),
+    };
+    await redis.call('HEXPIRE', key, 15 * 24 * 60 * 60, 'FIELDS', 1, sessionId);
+    void Promise.all([
+      this.prisma.userSessions.create({ data: activeSession }),
+    ]).catch((error) => {
+      this.logger.error('Failed to process session', error);
+    });
   }
 
-  async getSession(sessionId: string): Promise<CachedSession | null> {
-    return (
-      (await this.cacheService.get<CachedSession>(
-        this.sessionKey(sessionId),
-      )) ?? null
-    );
+  async getSession(
+    sessionId: string,
+    userId: string,
+  ): Promise<CachedSession | null> {
+    const redis = this.redisService.getClient();
+    const key = REDIS_KEYS.AUTH_SESSION + userId;
+    const session = await redis.hget(key, sessionId);
+    return session ? (JSON.parse(session) as CachedSession) : null;
   }
 
   async getUserSessionIds(userId: string): Promise<string[]> {
@@ -224,19 +245,18 @@ export class SharedService {
     );
   }
 
-  /** Ends one session — a single sign-out, or one device revoked. */
   async deleteSession(sessionId: string, userId: string) {
-    await this.cacheService.del(this.sessionKey(sessionId));
-
-    const remaining = (await this.getUserSessionIds(userId)).filter(
-      (id) => id !== sessionId,
-    );
-
-    await this.cacheService.set(
-      this.userSessionsKey(userId),
-      remaining,
-      this.sessionTTL,
-    );
+    const key = REDIS_KEYS.AUTH_SESSION + userId;
+    const redis = this.redisService.getClient();
+    await redis.hdel(key, sessionId);
+    void Promise.all([
+      this.prisma.userSessions.update({
+        where: { sessionId: sessionId },
+        data: { inactiveAt: new Date(), status: SESSION_STATUS.INACTIVE },
+      }),
+    ]).catch((error) => {
+      this.logger.error('Delete SEssion error:', error);
+    });
   }
 
   async changeMobileRedis(dto: ChangeMobileDto & { userId: string }) {
@@ -373,17 +393,23 @@ export class SharedService {
     }
   }
 
-  /** Ends every session for a user — password change, "sign out everywhere". */
-  async deleteAllUserSessions(userId: string) {
-    const sessionIds = await this.getUserSessionIds(userId);
+  async deleteAllUserSessions(userId: string): Promise<void> {
+    const redis = this.redisService.getClient();
+    const key = REDIS_KEYS.AUTH_SESSION + userId;
 
-    await Promise.all(
-      sessionIds.map((id) => this.cacheService.del(this.sessionKey(id))),
-    );
+    await redis.del(key);
 
-    await this.cacheService.del(this.userSessionsKey(userId));
+    await this.prisma.userSessions.updateMany({
+      where: {
+        userId,
+        status: SESSION_STATUS.ACTIVE,
+      },
+      data: {
+        status: SESSION_STATUS.INACTIVE,
+        inactiveAt: new Date(),
+      },
+    });
   }
-
   private sessionKey(sessionId: string): string {
     return `session:${sessionId}`;
   }
@@ -612,15 +638,15 @@ export class SharedService {
   }
 
   /** True when `refreshToken` is the one this session was last issued. */
-  refreshTokenMatches(session: CachedSession, refreshToken: string): boolean {
-    const candidate = Buffer.from(this.hashToken(refreshToken), 'hex');
-    const expected = Buffer.from(session.refreshTokenHash!, 'hex');
+  // refreshTokenMatches(session: CachedSession, refreshToken: string): boolean {
+  //   const candidate = Buffer.from(this.hashToken(refreshToken), 'hex');
+  //   // const expected = Buffer.from(session.refreshTokenHash!, 'hex');
 
-    return (
-      candidate.length === expected.length &&
-      timingSafeEqual(candidate, expected)
-    );
-  }
+  //   return (
+  //     candidate.length === expected.length &&
+  //     timingSafeEqual(candidate, expected)
+  //   );
+  // }
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');

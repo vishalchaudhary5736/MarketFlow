@@ -1,4 +1,11 @@
-import { IsEmail, IsIn, IsString, Matches, MaxLength } from 'class-validator';
+import {
+  IsEmail,
+  IsIn,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 import { VERIFICATION_OTP_TYPES } from '../../common/constants';
 import { OTP_TYPE } from '../../common/enum';
 
@@ -18,6 +25,18 @@ export class VerifyOtpDto {
   @Matches(/^\d{4}$/, { message: 'otp must be exactly 4 digits' })
   otp: string;
 
+  @IsOptional()
   @IsString()
-  userAgent?: string;
+  @MaxLength(1024)
+  userAgent: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  platform: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  language: string | null;
 }

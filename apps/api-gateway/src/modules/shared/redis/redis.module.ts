@@ -10,31 +10,18 @@ import { RedisService } from './redis.service';
     {
       provide: REDIS_CLIENT,
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => {
-        const redis = new Redis({
-          host: configService.get<string>('REDIS_HOST', 'localhost'),
-          port: configService.get<number>('REDIS_PORT', 6379),
-          password: configService.get<string>('REDIS_PASSWORD') || undefined,
-          db: configService.get<number>('REDIS_DB', 0),
-
-          retryStrategy(times) {
-            return Math.min(times * 500, 5000);
-          },
+      useFactory: (config: ConfigService) => {
+        return new Redis({
+          host: config.get<string>('REDIS_HOST', 'localhost'),
+          port: Number(config.get('REDIS_PORT', 6379)),
+          password: config.get<string>('REDIS_PASSWORD') || undefined,
+          maxRetriesPerRequest: 3,
+          connectTimeout: 10000,
         });
-
-        redis.on('connect', () => {
-          console.log('Redis connected successfully');
-        });
-
-        redis.on('error', (error) => {
-          console.error('Redis connection error:', error);
-        });
-
-        return redis;
       },
     },
     RedisService,
   ],
-  exports: [RedisService],
+  exports: [RedisService, REDIS_CLIENT],
 })
 export class RedisModule {}

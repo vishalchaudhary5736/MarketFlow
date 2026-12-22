@@ -24,6 +24,7 @@ import { ResendOtpDto } from '../../../common/dto/resend-otp.dto';
 import { ForgotPasswordDto } from '../../../common/dto/forgot-password.dto';
 import { VerifyResetOtpDto } from '../../../common/dto/verify-reset-otp.dto';
 import { ResetPasswordDto } from '../../../common/dto/reset-password.dto';
+import { GoogleDto } from './dto/google.dto';
 
 @UseGuards(AuthGaurd, RolesGuard)
 @Controller('auth')
@@ -49,9 +50,20 @@ export class AuthController {
   login(
     @Body() dto: LoginDto,
     @Res({ passthrough: true }) res: Response,
-    @Headers('user-agent') userAgent?: string,
+    @Headers() remaining: any,
   ) {
-    return this.authClient.login(dto, res, userAgent);
+    return this.authClient.login(dto, res, remaining);
+  }
+
+  @Public()
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  google(
+    @Body() dto: GoogleDto,
+    @Res({ passthrough: true }) res: Response,
+    @Headers() remaining: any,
+  ) {
+    return this.authClient.google(dto, res, remaining);
   }
 
   @Post('logout')
@@ -69,10 +81,9 @@ export class AuthController {
   verifyOtp(
     @Body() dto: VerifyOtpDto,
     @Res({ passthrough: true }) res: Response,
-    @Headers('user-agent')
-    userAgent?: string,
+    @Headers() headerData: any,
   ) {
-    return this.authClient.verifyOtp(dto, res, userAgent);
+    return this.authClient.verifyOtp(dto, res, headerData);
   }
 
   @Public()

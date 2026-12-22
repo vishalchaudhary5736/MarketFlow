@@ -6,6 +6,7 @@ import { LoginDto } from './dto/login.dto';
 import { TwoFaService } from './admin-2fa.service';
 import { TwoFaCodeDto } from './dto/two-fa-code';
 import type { CustomerListType } from './types/customers-list';
+import { DeactivateAccountDto } from './dto/account-status-update.dto';
 
 @Controller()
 export class AdminAuthcontroller {
@@ -36,7 +37,14 @@ export class AdminAuthcontroller {
 
   @MessagePattern('admin.auth.twoFaConfirm')
   twoFaSetupConfirm(
-    @Payload() dto: { userId: string; code: string; userAgent?: string },
+    @Payload()
+    dto: {
+      userId: string;
+      code: string;
+      userAgent: string | null;
+      platform: string | null;
+      language: string | null;
+    },
   ) {
     return this.twoFaService.twoFaSetupConfirm(dto);
   }
@@ -49,7 +57,16 @@ export class AdminAuthcontroller {
   }
 
   @MessagePattern('admin.auth.verify2Fa')
-  verifyTwoFa(@Payload() dto: { userId: string; code: string }) {
+  verifyTwoFa(
+    @Payload()
+    dto: {
+      userId: string;
+      code: string;
+      userAgent: string | null;
+      platform: string | null;
+      language: string | null;
+    },
+  ) {
     return this.twoFaService.verifyTwoFa(dto);
   }
 
@@ -76,5 +93,13 @@ export class AdminAuthcontroller {
     dto: CustomerListType,
   ) {
     return this.adminAuthService.customers(dto);
+  }
+
+  @MessagePattern('admin.dashboard.update-status')
+  updateAccountStatus(
+    @Payload()
+    dto: DeactivateAccountDto,
+  ) {
+    return this.adminAuthService.updateAccountStatus(dto);
   }
 }

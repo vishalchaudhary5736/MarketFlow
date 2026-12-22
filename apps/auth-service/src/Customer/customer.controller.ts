@@ -9,6 +9,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { LogoutDto } from './dto/logout.dto';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { CustomerService } from './customer.service';
+import { GoogleDto } from './dto/google.dto';
 
 @Controller()
 export class CustomerController {
@@ -22,6 +23,11 @@ export class CustomerController {
   @MessagePattern('auth.login')
   login(@Payload() dto: LoginDto) {
     return this.customerService.login(dto);
+  }
+
+  @MessagePattern('auth.google')
+  google(@Payload() dto: GoogleDto) {
+    return this.customerService.google(dto);
   }
 
   @MessagePattern('auth.logout')

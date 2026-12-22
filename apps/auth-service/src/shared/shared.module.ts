@@ -9,6 +9,7 @@ import { ConfigModule } from '@nestjs/config';
 import { join } from 'path';
 import { ClientsModule, Transport } from '@nestjs/microservices';
 import { RedisModule } from '../redis/redis.module';
+import { GoogleAuthService } from './google-auth.service';
 
 @Module({
   imports: [
@@ -53,7 +54,13 @@ import { RedisModule } from '../redis/redis.module';
       },
     ]),
   ],
-  providers: [SharedService, S3Service],
-  exports: [PrismaModule, SharedService, ClientsModule, RedisModule],
+  providers: [SharedService, S3Service, GoogleAuthService],
+  exports: [
+    PrismaModule,
+    SharedService,
+    ClientsModule,
+    RedisModule,
+    GoogleAuthService,
+  ],
 })
 export class SharedModule {}

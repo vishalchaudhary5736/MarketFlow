@@ -60,11 +60,19 @@ export class TwoFaService {
     }
   }
 
-  async setupConfirm(userId: string, dto: TwoFaCodeDto, userAgent?: string) {
+  async setupConfirm(userId: string, dto: TwoFaCodeDto, headerData: any) {
     try {
       this.logger.log('Inside the 2fa setup confirm');
 
-      const modifyData = { userId, ...dto, userAgent };
+      const modifyData = {
+        userId,
+        ...dto,
+        userAgent: headerData['user-agent'] ?? null,
+        platform:
+          headerData['sec-ch-ua-platform']?.toString().replace(/"/g, '') ??
+          null,
+        language: headerData['accept-language'] ?? null,
+      };
 
       const result = await firstValueFrom(
         this.twoFaClient.send('admin.auth.twoFaConfirm', modifyData),

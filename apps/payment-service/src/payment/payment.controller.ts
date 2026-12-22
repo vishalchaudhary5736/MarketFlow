@@ -1,11 +1,7 @@
 import { Controller } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { MessagePattern, Payload } from '@nestjs/microservices';
-import type {
-  AddCardResponse,
-  addPaymentMethod,
-  PaymentSetupType,
-} from '../payment.type';
+import type { addPaymentMethod, PaymentSetupType } from '../payment.type';
 
 @Controller()
 export class PaymentController {

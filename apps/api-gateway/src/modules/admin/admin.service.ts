@@ -10,6 +10,7 @@ import { customerListDto } from './dto/customer-list.dto';
 import { firstValueFrom } from 'rxjs';
 import { handleRpcError } from '../../common/utils/rpc-error.utils';
 import { AuthKafkaService } from '../shared/authKafka/auth-kafka.service';
+import { DeactivateAccountDto } from './dto/deactivate-account.dto';
 
 @Injectable()
 export class AdminService {
@@ -28,6 +29,28 @@ export class AdminService {
       this.logger.log('result:', result);
 
       if (!result || result.success !== true || !result?.data) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
+
+  async updateCustomerAccountStatus(dto: DeactivateAccountDto) {
+    try {
+      this.logger.log('Deactivated Account dto ', dto);
+      const result = await firstValueFrom(
+        this.adminClient.send('admin.dashboard.update-status', dto),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
         this.logger.error('Invalid response received from Auth service');
         throw new InternalServerErrorException(
           'Invalid response from authentication service',

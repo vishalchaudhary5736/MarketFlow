@@ -20,3 +20,7 @@ export const KAFKA_SERVICE = {
   AUTH_SERVICE: 'AUTH_SERVICE',
   PAYMENT_SERVICE: 'PAYMENT_SERVICE',
 };
+
+export const REDIS_KEYS = {
+  AUTH_SESSION: 'auth:sessions:',
+} as const;

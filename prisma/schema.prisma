@@ -32,6 +32,11 @@ enum UserStatus {
   DELETED
 }
 
+enum AccountType {
+  GOOGLE
+  NORMAL
+}
+
 model User {
   id                      String         @id @default(uuid()) @db.Uuid
   email                   String         @db.VarChar(255)
@@ -42,9 +47,11 @@ model User {
   countryCode             String?        @db.VarChar(5)
   dob                     DateTime?      @db.Date
   gender                  Gender?
+  accountType             AccountType    @default(NORMAL) @map("account_type")
+  googleId                String?        @unique @map("google_id")
   agreeTerms              Boolean        @default(false) @map("agree_terms")
   mobileVerifiedAt        DateTime?      @map("phone_verified_at") @db.Timestamptz(3)
-  passwordHash            String         @map("password_hash") @db.VarChar(255)
+  passwordHash            String?        @map("password_hash") @db.VarChar(255)
   firstName               String         @map("first_name") @db.VarChar(100)
   lastName                String?        @map("last_name") @db.VarChar(100)
   avatarUrl               String?        @map("avatar_url")
@@ -73,7 +80,7 @@ model User {
   // Same email may exist once per role (e.g. a customer and a seller account).
   @@unique([email, role])
   @@unique([email, role, status])
-  // Same mobile number may exist once per role.
+  @@unique([email, role, accountType])
   @@unique([countryCode, mobileNumber, role])
 }
 
@@ -181,4 +188,25 @@ model AccountAnalytics {
   activeCustomer      BigInt @map("active_customer")
   deactivatedCustomer BigInt @map("deactivated_customer")
   blockedCustomer     BigInt @map("blocked_customer")
+}
+
+enum SESSION_STATUS {
+  ACTIVE
+  INACTIVE
+}
+
+model UserSessions {
+  id         String         @id @default(uuid()) @db.Uuid
+  sessionId  String         @unique @map("session_id")
+  userId     String         @map("user_id") @db.Uuid
+  userAgent  String?        @map("user_agent")
+  platform   String?
+  language   String?
+  status     SESSION_STATUS @default(ACTIVE)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  inactiveAt DateTime?      @map("inactive_at")
+
+  @@index([userId])
+  @@index([userId, status])
+  @@index([userId, sessionId])
 }

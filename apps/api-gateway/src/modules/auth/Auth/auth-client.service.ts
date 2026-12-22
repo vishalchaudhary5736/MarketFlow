@@ -5,7 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { firstValueFrom } from 'rxjs';
-import { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CustomerRegisterDto } from '../../../common/dto/customer-register.dto';
 import { LoginDto } from '../../../common/dto/login.dto';
 import { handleRpcError } from '../../../common/utils/rpc-error.utils';
@@ -17,6 +17,7 @@ import { ForgotPasswordDto } from '../../../common/dto/forgot-password.dto';
 import { VerifyResetOtpDto } from '../../../common/dto/verify-reset-otp.dto';
 import { ResetPasswordDto } from '../../../common/dto/reset-password.dto';
 import { AuthKafkaService } from '../../shared/authKafka/auth-kafka.service';
+import { GoogleDto } from './dto/google.dto';
 const REFRESH_COOKIE = 'refreshToken';
 const REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -61,9 +62,15 @@ export class AuthClientService {
     }
   }
 
-  async login(data: LoginDto, res: Response, userAgent?: string) {
+  async login(data: LoginDto, res: Response, remaining: any) {
     try {
-      const modifyData = { ...data, userAgent };
+      const modifyData = {
+        ...data,
+        userAgent: remaining['user-agent'] ?? null,
+        platform:
+          remaining['sec-ch-ua-platform']?.toString().replace(/"/g, '') ?? null,
+        language: remaining['accept-language'] ?? null,
+      };
 
       const result = await firstValueFrom(
         this.authClient.send('auth.login', modifyData),
@@ -99,6 +106,42 @@ export class AuthClientService {
     }
   }
 
+  async google(data: GoogleDto, res: Response, remaining: any) {
+    try {
+      const modifyData = {
+        ...data,
+        userAgent: remaining['user-agent'] ?? null,
+        platform:
+          remaining['sec-ch-ua-platform']?.toString().replace(/"/g, '') ?? null,
+        language: remaining['accept-language'] ?? null,
+      };
+
+      const result = await firstValueFrom(
+        this.authClient.send('auth.google', modifyData),
+      );
+
+      this.logger.log('REsult=', JSON.stringify(result));
+
+      if (!result || result.success !== true || !result.data) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      this.setRefreshCookie(res, result.data.refreshToken);
+
+      const { refreshToken, ...responseData } = result.data;
+      return {
+        success: result.success,
+        data: responseData,
+      };
+    } catch (error) {
+      this.logger.error('REsult=', JSON.stringify(error));
+      handleRpcError(error, this.logger);
+    }
+  }
+
   async logout(user: JwtPayload, dto: LogoutDto, res: Response) {
     try {
       this.logger.log(
@@ -107,14 +150,16 @@ export class AuthClientService {
 
       const modifyData = { ...dto, user };
 
-      const result = await firstValueFrom(
+      const response = await firstValueFrom(
         this.authClient.send('auth.logout', modifyData),
       );
 
-      this.logger.log('result:', result);
+      const result =
+        typeof response === 'string' ? JSON.parse(response) : response;
 
       if (!result || result.success !== true) {
         this.logger.error('Invalid response received from Auth service');
+
         throw new InternalServerErrorException(
           'Invalid response from authentication service',
         );
@@ -134,12 +179,21 @@ export class AuthClientService {
   async verifyOtp(
     { otpType, email, otp }: VerifyOtpDto,
     res: Response,
-    userAgent?: string,
+    headerData?: any,
   ) {
     try {
       this.logger.log(`Verify Otp For ${email}`);
 
-      const modifyData = { otpType, email, otp, userAgent };
+      const modifyData = {
+        otpType,
+        email,
+        otp,
+        userAgent: headerData['user-agent'] ?? null,
+        platform:
+          headerData['sec-ch-ua-platform']?.toString().replace(/"/g, '') ??
+          null,
+        language: headerData['accept-language'] ?? null,
+      };
 
       const result = await firstValueFrom(
         this.authClient.send('auth.verify-otp', modifyData),
