@@ -44,6 +44,8 @@ export class AuthKafkaService implements OnModuleInit, OnModuleDestroy {
     'users.verify-changes',
     'admin.dashboard.customers',
     'admin.dashboard.update-status',
+    'admin.dashboard.customer-detail',
+    'admin.dashboard.customer-sign-out',
   ];
 
   async onModuleInit() {

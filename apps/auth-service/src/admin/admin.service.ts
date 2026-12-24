@@ -9,6 +9,7 @@ import { SharedService } from '../shared/shared.service';
 import { LogoutDto } from './dto/logout.dto';
 import { LoginDto } from './dto/login.dto';
 import {
+  ADDRESS_STATUS,
   SESSION_STATUS,
   UserRole,
   UserStatus,
@@ -291,6 +292,49 @@ export class AdminAuthService {
     return {
       success: true,
       message: message,
+    };
+  }
+
+  async customerDetails(dto: { id: string }) {
+    const prisma = this.sharedService.prisma;
+
+    const [details, addresses] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: dto.id },
+        omit: { passwordHash: true },
+      }),
+      prisma.userAddress.findMany({
+        where: { userId: dto.id, status: ADDRESS_STATUS.ACTIVE },
+        omit: {
+          userId: true,
+          longitude: true,
+          latitude: true,
+          updatedAt: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    return this.sharedService.serializeBigInt({
+      success: true,
+      data: {
+        customer: details,
+        addresses: addresses,
+      },
+    });
+  }
+
+  async signOut(dto: { id: string }) {
+    console.log('DAta==============', dto);
+    await this.sharedService.deleteAllUserSessions(dto.id).catch((error) => {
+      this.logger.error('Failed to revoke user sessions:', error);
+    });
+
+    this.logger.log(`Signed out from all devices`);
+
+    return {
+      success: true,
+      message: 'Signed out on all devices.',
     };
   }
 }

@@ -91,6 +91,15 @@
       "compilerOptions": {
         "tsConfigPath": "apps/payment-service/tsconfig.app.json"
       }
+    },
+    "websocket-service": {
+      "type": "application",
+      "root": "apps/websocket-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/websocket-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/websocket-service/tsconfig.app.json"
+      }
     }
   }
 }

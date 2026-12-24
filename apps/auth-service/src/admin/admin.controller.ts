@@ -102,4 +102,24 @@ export class AdminAuthcontroller {
   ) {
     return this.adminAuthService.updateAccountStatus(dto);
   }
+
+  @MessagePattern('admin.dashboard.customer-detail')
+  customerDetails(
+    @Payload()
+    dto: {
+      id: string;
+    },
+  ) {
+    return this.adminAuthService.customerDetails(dto);
+  }
+
+  @MessagePattern('admin.dashboard.customer-sign-out')
+  signOut(
+    @Payload()
+    dto: {
+      id: string;
+    },
+  ) {
+    return this.adminAuthService.signOut(dto);
+  }
 }

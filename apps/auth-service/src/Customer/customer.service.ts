@@ -202,8 +202,13 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
           status: true,
           id: true,
           isEmailVerified: true,
+          accountType: true,
         },
       });
+
+      if (isExistUser && isExistUser.accountType === AccountType.GOOGLE) {
+        throw new BadRequestException('Account already exist with this email.');
+      }
 
       if (isExistUser) {
         if (!isExistUser.isEmailVerified && this.BY_PASS_EMAIL_VERIFICATION) {
@@ -1128,12 +1133,8 @@ export class CustomerService implements OnModuleInit, OnModuleDestroy {
     mobileNumber: string,
     countryCode: string,
   ): never {
-    // Suspended and closed accounts answer the same way everywhere, so that
-    // wording lives in SharedService. Both of those throw.
     this.sharedService.assertAccountIsUsable(existing.status);
 
-    // Name the field that collided so the client can highlight that input
-    // instead of marking the whole form as wrong.
     const emailTaken = existing.email === email;
     const phoneTaken = existing.mobileNumber === mobileNumber;
     const countryCodeTaken = existing.countryCode === countryCode;

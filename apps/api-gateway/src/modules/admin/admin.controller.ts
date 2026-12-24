@@ -1,4 +1,14 @@
-import { Controller, Get, Patch, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthGaurd } from '../shared/jwtGuard/auth.gaurd';
 import { RolesGuard } from '../shared/jwtGuard/roles.guard';
 import { Roles } from '../shared/jwtGuard/dto/roles.decorator';
@@ -21,5 +31,15 @@ export class AdminController {
   @Patch('update-account-status')
   async deactivateAccount(@Query() dto: DeactivateAccountDto) {
     return this.adminService.updateCustomerAccountStatus(dto);
+  }
+
+  @Get('customer/:id')
+  async customerDetaili(@Param('id') id: string) {
+    return this.adminService.customerDetails(id);
+  }
+
+  @Post('customer/sign-out')
+  async signOut(@Body('id') id: string) {
+    return this.adminService.signOut(id);
   }
 }

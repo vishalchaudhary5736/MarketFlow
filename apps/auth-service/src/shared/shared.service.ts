@@ -410,6 +410,7 @@ export class SharedService {
       },
     });
   }
+
   private sessionKey(sessionId: string): string {
     return `session:${sessionId}`;
   }

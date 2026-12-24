@@ -62,4 +62,47 @@ export class AdminService {
       handleRpcError(error, this.logger);
     }
   }
+  async customerDetails(id: string) {
+    try {
+      this.logger.log('Customer Detail ', id);
+      const result = await firstValueFrom(
+        this.adminClient.send('admin.dashboard.customer-detail', { id }),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
+
+  async signOut(id: string) {
+    try {
+      this.logger.log('Customer  ', id);
+      const result = await firstValueFrom(
+        this.adminClient.send('admin.dashboard.customer-sign-out', { id }),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
 }
