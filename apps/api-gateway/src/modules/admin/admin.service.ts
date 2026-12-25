@@ -105,4 +105,26 @@ export class AdminService {
       handleRpcError(error, this.logger);
     }
   }
+
+  async revokeSession(dto: { userId: string; sessionId: string }) {
+    try {
+      this.logger.log('session  ', dto);
+      const result = await firstValueFrom(
+        this.adminClient.send('admin.dashboard.revoke-session', dto),
+      );
+
+      this.logger.log('result:', result);
+
+      if (!result || result.success !== true) {
+        this.logger.error('Invalid response received from Auth service');
+        throw new InternalServerErrorException(
+          'Invalid response from authentication service',
+        );
+      }
+
+      return result;
+    } catch (error) {
+      handleRpcError(error, this.logger);
+    }
+  }
 }

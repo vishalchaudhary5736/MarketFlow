@@ -42,4 +42,9 @@ export class AdminController {
   async signOut(@Body('id') id: string) {
     return this.adminService.signOut(id);
   }
+
+  @Post('customer/revoke-session')
+  async revokeSession(@Body() dto: { userId: string; sessionId: string }) {
+    return this.adminService.revokeSession(dto);
+  }
 }

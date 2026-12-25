@@ -298,7 +298,7 @@ export class AdminAuthService {
   async customerDetails(dto: { id: string }) {
     const prisma = this.sharedService.prisma;
 
-    const [details, addresses] = await Promise.all([
+    const [details, addresses, activeSession] = await Promise.all([
       prisma.user.findUnique({
         where: { id: dto.id },
         omit: { passwordHash: true },
@@ -313,6 +313,9 @@ export class AdminAuthService {
           createdAt: true,
         },
       }),
+      prisma.userSessions.findMany({
+        where: { userId: dto.id, status: SESSION_STATUS.ACTIVE },
+      }),
     ]);
 
     return this.sharedService.serializeBigInt({
@@ -320,6 +323,7 @@ export class AdminAuthService {
       data: {
         customer: details,
         addresses: addresses,
+        activeSession: activeSession || [],
       },
     });
   }
@@ -335,6 +339,18 @@ export class AdminAuthService {
     return {
       success: true,
       message: 'Signed out on all devices.',
+    };
+  }
+
+  async revokeSession(dto: { sessionId: string; userId: string }) {
+    this.logger.log(`Signed out from all devices`, dto);
+    await this.sharedService.deleteSession(dto.sessionId, dto.userId);
+
+    this.logger.log(`Session Revoked`);
+
+    return {
+      success: true,
+      message: 'Session revoked successfully',
     };
   }
 }

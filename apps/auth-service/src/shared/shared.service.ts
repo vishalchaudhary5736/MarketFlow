@@ -31,6 +31,7 @@ import { OTP_TYPE, TokenPurpose } from '../common/enum';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
 import { TempJwtPayload } from '../common/constants.type';
 import { REDIS_KEYS } from '../common/constants';
+import { UAParser } from 'ua-parser-js';
 
 export interface CachedSession {
   sessionId: string;
@@ -182,6 +183,36 @@ export class SharedService {
     return `${base}${key}`;
   }
 
+  parseUserAgent(userAgent?: string | null) {
+    const parser = new UAParser(userAgent ?? '');
+    const { browser, os, device, cpu } = parser.getResult();
+    return {
+      browser: browser.name ?? null,
+      browserVersion: browser.version ?? null,
+      os: os.name ?? null,
+      osVersion: os.version ?? null,
+      deviceType: device.type ?? null,
+      deviceVendor: device.vendor ?? null,
+      deviceModel: device.model ?? null,
+      architecture: cpu.architecture ?? null,
+    };
+  }
+  getLanguage(language?: string | null): string | null {
+    if (!language) return null;
+
+    const code = language.split(',')[0].split(';')[0].trim();
+
+    try {
+      return (
+        new Intl.DisplayNames(['en'], {
+          type: 'language',
+        }).of(code) ?? code
+      );
+    } catch {
+      return code;
+    }
+  }
+
   async cacheSession({
     sessionId,
     userId,
@@ -211,12 +242,18 @@ export class SharedService {
     const key = REDIS_KEYS.AUTH_SESSION + userId;
     const redis = this.redisService.getClient();
     await redis.hset(key, sessionId, JSON.stringify(session));
+    const getAccurateSession = this.parseUserAgent(userAgent);
     const activeSession = {
       sessionId: sessionId,
       userId: userId,
       userAgent: userAgent,
-      platform: platform,
-      language: language,
+      platform: getAccurateSession.browser, // browser
+      platformVersion: getAccurateSession.browserVersion,
+      os: getAccurateSession.os,
+      osVersion: getAccurateSession.osVersion,
+      deviceType: getAccurateSession.deviceType,
+      deviceModel: getAccurateSession.deviceModel,
+      language: this.getLanguage(language),
       status: SESSION_STATUS.ACTIVE,
       createdAt: new Date(),
     };
@@ -249,13 +286,9 @@ export class SharedService {
     const key = REDIS_KEYS.AUTH_SESSION + userId;
     const redis = this.redisService.getClient();
     await redis.hdel(key, sessionId);
-    void Promise.all([
-      this.prisma.userSessions.update({
-        where: { sessionId: sessionId },
-        data: { inactiveAt: new Date(), status: SESSION_STATUS.INACTIVE },
-      }),
-    ]).catch((error) => {
-      this.logger.error('Delete SEssion error:', error);
+    await this.prisma.userSessions.update({
+      where: { sessionId: sessionId },
+      data: { inactiveAt: new Date(), status: SESSION_STATUS.INACTIVE },
     });
   }
 

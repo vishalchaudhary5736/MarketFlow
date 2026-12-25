@@ -196,15 +196,20 @@ enum SESSION_STATUS {
 }
 
 model UserSessions {
-  id         String         @id @default(uuid()) @db.Uuid
-  sessionId  String         @unique @map("session_id")
-  userId     String         @map("user_id") @db.Uuid
-  userAgent  String?        @map("user_agent")
-  platform   String?
-  language   String?
-  status     SESSION_STATUS @default(ACTIVE)
-  createdAt  DateTime       @default(now()) @map("created_at")
-  inactiveAt DateTime?      @map("inactive_at")
+  id              String         @id @default(uuid()) @db.Uuid
+  sessionId       String         @unique @map("session_id")
+  userId          String         @map("user_id") @db.Uuid
+  userAgent       String?        @map("user_agent")
+  platform        String?
+  language        String?
+  status          SESSION_STATUS @default(ACTIVE)
+  createdAt       DateTime       @default(now()) @map("created_at")
+  inactiveAt      DateTime?      @map("inactive_at")
+  platformVersion String?        @map("platform_version")
+  os              String?
+  osVersion       String?        @map("os_version")
+  deviceType      String?        @map("device_type")
+  deviceModel     String?        @map("device_model")
 
   @@index([userId])
   @@index([userId, status])

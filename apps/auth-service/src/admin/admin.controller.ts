@@ -122,4 +122,15 @@ export class AdminAuthcontroller {
   ) {
     return this.adminAuthService.signOut(dto);
   }
+
+  @MessagePattern('admin.dashboard.revoke-session')
+  revokeSession(
+    @Payload()
+    dto: {
+      userId: string;
+      sessionId: string;
+    },
+  ) {
+    return this.adminAuthService.revokeSession(dto);
+  }
 }
